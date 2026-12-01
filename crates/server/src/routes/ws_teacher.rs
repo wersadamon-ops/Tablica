@@ -1,0 +1,403 @@
+use super::*;
+use std::sync::atomic::Ordering;
+
+#[derive(Debug, Default, serde::Deserialize)]
+pub(super) struct TeacherWsQuery {
+    #[serde(default)]
+    preview: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum TeacherWsCommand {
+    WatchStation {
+        station_id: Option<String>,
+    },
+    SetVisibleStations {
+        station_ids: Vec<String>,
+    },
+    InjectInput {
+        station_id: String,
+        event: InputEvent,
+    },
+}
+
+pub(super) struct TeacherSessionGuard {
+    state: SharedState,
+    released: bool,
+}
+
+impl TeacherSessionGuard {
+    fn new(state: SharedState) -> Self {
+        Self {
+            state,
+            released: false,
+        }
+    }
+
+    pub(super) async fn release(&mut self) {
+        if self.released {
+            return;
+        }
+        self.released = true;
+        let (off_cmds, latest_frames, should_clear) = {
+            let mut guard = self.state.write().await;
+            let cmds = guard.leave_teacher_session();
+            let clear = !guard.accepting_frames.load(Ordering::SeqCst);
+            (cmds, guard.latest_frames.clone(), clear)
+        };
+        if should_clear {
+            let mut frames = latest_frames.write().await;
+            frames.clear();
+            frames.shrink_to_fit();
+        }
+        dispatch_commands(off_cmds).await;
+    }
+}
+
+impl Drop for TeacherSessionGuard {
+    fn drop(&mut self) {
+        if self.released {
+            return;
+        }
+        self.released = true;
+        let state = self.state.clone();
+        if let Ok(handle) = tokio::runtime::Handle::try_current() {
+            handle.spawn(async move {
+                let (off_cmds, latest_frames, should_clear) = {
+                    let mut guard = state.write().await;
+                    let cmds = guard.leave_teacher_session();
+                    let clear = !guard.accepting_frames.load(Ordering::SeqCst);
+                    (cmds, guard.latest_frames.clone(), clear)
+                };
+                if should_clear {
+                    let mut frames = latest_frames.write().await;
+                    frames.clear();
+                    frames.shrink_to_fit();
+                }
+                dispatch_commands(off_cmds).await;
+            });
+        }
+    }
+}
+
+pub(super) async fn ws_teacher_upgrade(
+    ws: WebSocketUpgrade,
+    Query(query): Query<TeacherWsQuery>,
+    State(state): State<SharedState>,
+) -> Response {
+    let start_paused = query.preview.as_deref().is_some_and(|v| {
+        v.eq_ignore_ascii_case("off") || v == "0" || v.eq_ignore_ascii_case("false")
+    });
+    ws.max_message_size(MAX_WS_FRAME_BYTES)
+        .max_frame_size(MAX_WS_FRAME_BYTES)
+        .on_upgrade(move |socket| handle_teacher_socket(socket, state, start_paused))
+}
+
+pub(super) async fn handle_teacher_socket(
+    socket: WebSocket,
+    state: SharedState,
+    start_paused: bool,
+) {
+    let (mut ws_tx, mut ws_rx) = socket.split();
+    let mut session_guard = TeacherSessionGuard::new(state.clone());
+
+    let (
+        grid_cmds,
+        snapshot_json,
+        mut broadcast_rx,
+        mut frame_rx,
+        input_routes,
+        latest_frames,
+        accepting_frames,
+        online_ids,
+    ) = {
+        let mut guard = state.write().await;
+        let cmds = guard.enter_teacher_session_with_preview(start_paused);
+        let snap = guard.build_snapshot();
+        let snap_json = serde_json::to_string(&snap).unwrap_or_else(|_| "{}".to_string());
+        let rx = guard.teacher_tx.subscribe();
+        let frame_rx = guard.frame_tx.subscribe();
+        let input_routes = guard.input_routes.clone();
+        let latest_frames = guard.latest_frames.clone();
+        let accepting_frames = guard.accepting_frames.clone();
+        let online_ids: Vec<String> = guard
+            .agents
+            .iter()
+            .filter(|(_, c)| c.summary.online)
+            .map(|(id, _)| id.clone())
+            .collect();
+        (
+            cmds,
+            snap_json,
+            rx,
+            frame_rx,
+            input_routes,
+            latest_frames,
+            accepting_frames,
+            online_ids,
+        )
+    };
+
+    dispatch_commands(grid_cmds).await;
+
+    if !matches!(
+        timeout(
+            Duration::from_secs(10),
+            ws_tx.send(Message::Text(snapshot_json))
+        )
+        .await,
+        Ok(Ok(()))
+    ) {
+        session_guard.release().await;
+        return;
+    }
+
+    if !start_paused && accepting_frames.load(Ordering::SeqCst) {
+        let cached_packets: Vec<Bytes> = {
+            let frames_guard = latest_frames.read().await;
+            online_ids
+                .iter()
+                .filter_map(|id| frames_guard.get(id).map(|f| f.packet.clone()))
+                .collect()
+        };
+        for pkt in cached_packets {
+            if !matches!(
+                timeout(
+                    Duration::from_secs(10),
+                    ws_tx.send(Message::Binary(pkt.to_vec()))
+                )
+                .await,
+                Ok(Ok(()))
+            ) {
+                session_guard.release().await;
+                return;
+            }
+        }
+    }
+
+    let mut ping_interval = tokio::time::interval_at(
+        tokio::time::Instant::now() + Duration::from_secs(20),
+        Duration::from_secs(20),
+    );
+    ping_interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    let mut last_activity = tokio::time::Instant::now();
+
+    loop {
+        tokio::select! {
+            biased;
+            _ = ping_interval.tick() => {
+                if last_activity.elapsed() >= Duration::from_secs(60) {
+                    tracing::info!("Rozłączanie nieaktywnej sesji /ws/teacher (watchdog 60 s)");
+                    break;
+                }
+                if !matches!(
+                    timeout(Duration::from_secs(10), ws_tx.send(Message::Ping(Vec::new()))).await,
+                    Ok(Ok(()))
+                ) {
+                    break;
+                }
+            }
+            maybe_ws = ws_rx.next() => {
+                match maybe_ws {
+                    Some(Ok(Message::Text(text))) => {
+                        last_activity = tokio::time::Instant::now();
+                        match serde_json::from_str::<TeacherWsCommand>(&text) {
+                            Ok(TeacherWsCommand::WatchStation { station_id }) => {
+                                let cmds = {
+                                    let mut guard = state.write().await;
+                                    guard.watch_station(station_id)
+                                };
+                                if !accepting_frames.load(Ordering::SeqCst) {
+                                    let mut frames = latest_frames.write().await;
+                                    frames.clear();
+                                    frames.shrink_to_fit();
+                                }
+                                dispatch_commands(cmds).await;
+                            }
+                            Ok(TeacherWsCommand::SetVisibleStations { station_ids }) => {
+                                let cmds = {
+                                    let mut guard = state.write().await;
+                                    guard.set_visible_stations(station_ids)
+                                };
+                                if !accepting_frames.load(Ordering::SeqCst) {
+                                    let mut frames = latest_frames.write().await;
+                                    frames.clear();
+                                    frames.shrink_to_fit();
+                                }
+                                dispatch_commands(cmds).await;
+                            }
+                            Ok(TeacherWsCommand::InjectInput { station_id, event }) => {
+                                let target_tx = {
+                                    let norm = sanitize_station_id(&station_id);
+                                    let routes = input_routes.read().await;
+                                    routes
+                                        .get(&station_id)
+                                        .or_else(|| routes.get(&norm))
+                                        .cloned()
+                                };
+                                if let Some(tx) = target_tx {
+                                    let is_move = matches!(event, InputEvent::MouseMove { .. });
+                                    let cmd = ServerCommand::InjectInput { event };
+                                    if is_move {
+                                        let _ = tx.try_send(cmd);
+                                    } else {
+                                        let _ = timeout(Duration::from_millis(100), tx.send(cmd)).await;
+                                    }
+                                }
+                            }
+                            Err(err) => {
+                                tracing::debug!(error = %err, "Nieznana komenda JSON z /ws/teacher");
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Binary(bin))) => {
+                        last_activity = tokio::time::Instant::now();
+                        if bin.first().copied() == Some(VOICE_PACKET_MAGIC) {
+                            if let Some(pkt) = parse_voice_ws_packet(&bin) {
+                                if let Ok(encoded) = encode_msgpack(&ServerCommand::VoiceAudio {
+                                    seq: pkt.seq,
+                                    sample_rate: pkt.sample_rate,
+                                    ulaw_bytes: pkt.payload.to_vec(),
+                                }) {
+                                    let raw = Bytes::from(encoded);
+                                    let guard = state.read().await;
+                                    if guard.voice_active {
+                                        for conn in guard.agents.values() {
+                                            if conn.summary.online && conn.summary.voice_receiving {
+                                                if let Some(tx) = &conn.voice_raw_tx {
+                                                    let _ = tx.try_send(raw.clone());
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Some(Ok(Message::Ping(payload))) => {
+                        last_activity = tokio::time::Instant::now();
+                        if !matches!(
+                            timeout(Duration::from_secs(10), ws_tx.send(Message::Pong(payload)))
+                                .await,
+                            Ok(Ok(()))
+                        ) {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Pong(_))) => {
+                        last_activity = tokio::time::Instant::now();
+                    }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Err(_)) => break,
+                }
+            }
+            recv_res = broadcast_rx.recv() => {
+                match recv_res {
+                    Ok(json_msg) => {
+                        if !matches!(
+                            timeout(Duration::from_secs(10), ws_tx.send(Message::Text(json_msg)))
+                                .await,
+                            Ok(Ok(()))
+                        ) {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        tracing::warn!(skipped, "Opóźniony klient /ws/teacher pominął stare zdarzenia");
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+            frame_res = frame_rx.recv() => {
+                match frame_res {
+                    Ok(bin_pkt) => {
+                        if !accepting_frames.load(Ordering::SeqCst) {
+                            continue;
+                        }
+                        let batch = coalesce_frame_batch(bin_pkt, &mut frame_rx);
+                        let mut send_failed = false;
+                        for pkt in batch {
+                            if !matches!(
+                                timeout(Duration::from_secs(10), ws_tx.send(Message::Binary(pkt.to_vec())))
+                                    .await,
+                                Ok(Ok(()))
+                            ) {
+                                send_failed = true;
+                                break;
+                            }
+                        }
+                        if send_failed {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Lagged(skipped)) => {
+                        if !accepting_frames.load(Ordering::SeqCst) {
+                            continue;
+                        }
+                        tracing::warn!(skipped, "Opóźniony klient /ws/teacher — dosłanie najświeższych klatek");
+                        let refreshed: Vec<Bytes> = {
+                            let frames_guard = latest_frames.read().await;
+                            frames_guard.values().map(|f| f.packet.clone()).collect()
+                        };
+                        let mut send_failed = false;
+                        for pkt in refreshed {
+                            if !matches!(
+                                timeout(Duration::from_secs(10), ws_tx.send(Message::Binary(pkt.to_vec())))
+                                    .await,
+                                Ok(Ok(()))
+                            ) {
+                                send_failed = true;
+                                break;
+                            }
+                        }
+                        if send_failed {
+                            break;
+                        }
+                    }
+                    Err(tokio::sync::broadcast::error::RecvError::Closed) => break,
+                }
+            }
+        }
+    }
+
+    session_guard.release().await;
+}
+
+/// Łączy zalegające w kolejce klatki siatki (`format != 2`), zostawiając najnowszą na stanowisko.
+fn coalesce_frame_batch(first_pkt: Bytes, frame_rx: &mut broadcast::Receiver<Bytes>) -> Vec<Bytes> {
+    let mut batch: Vec<Bytes> = Vec::with_capacity(16);
+    let mut grid_slot_by_sid: HashMap<String, usize> = HashMap::new();
+
+    let mut push_pkt = |pkt: Bytes| {
+        if pkt.len() > 8 && pkt[0] == 0x01 && pkt[1] != 2 {
+            let sid_len = pkt[7] as usize;
+            if 8 + sid_len <= pkt.len() {
+                if let Ok(sid) = std::str::from_utf8(&pkt[8..8 + sid_len]) {
+                    if let Some(&idx) = grid_slot_by_sid.get(sid) {
+                        batch[idx] = pkt;
+                        return;
+                    }
+                    let idx = batch.len();
+                    grid_slot_by_sid.insert(sid.to_string(), idx);
+                    batch.push(pkt);
+                    return;
+                }
+            }
+        }
+        batch.push(pkt);
+    };
+
+    push_pkt(first_pkt);
+    for _ in 0..32 {
+        match frame_rx.try_recv() {
+            Ok(next_pkt) => push_pkt(next_pkt),
+            Err(_) => break,
+        }
+    }
+    batch
+}
+
+// ============================================================================
+// STATIC EMBEDDED WEB UI
+// ============================================================================
