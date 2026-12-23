@@ -1,5 +1,4 @@
 import {
-  parseTeacherBinaryFrame,
   type ArrowResponse,
   type ChatHistoryResponse,
   type ChatReadResponse,
@@ -12,10 +11,12 @@ import {
   type ModeratorWsCommand,
   type ModeratorWsEvent,
   type OkResponse,
+  parseTeacherBinaryFrame,
   type ScreenArrow,
 } from '../types/protocol';
+import { createIcon } from '../ui/icons';
 import { applyTdt1TileBatch } from '../video/tileDelta';
-import { els, modState, type ModNormalizedPoint, type ModRenderItem } from './state';
+import { els, type ModNormalizedPoint, type ModRenderItem, modState } from './state';
 
 type ToastKind = 'info' | 'success' | 'error';
 
@@ -194,8 +195,7 @@ async function drainRenderQueue(): Promise<void> {
           const result = await applyTdt1TileBatch(item.payload, {
             canvas,
             hasFullFrame: modState.hasFullFrame,
-            isActive: () =>
-              modState.previewEnabled && modState.targetStationId === item.stationId,
+            isActive: () => modState.previewEnabled && modState.targetStationId === item.stationId,
           });
           if (result.rendered) {
             if (result.isKeyframe) modState.hasFullFrame = true;
@@ -251,7 +251,7 @@ function renderSidebar(): void {
   if (els.raisedCount) els.raisedCount.textContent = String(raised.length);
   if (els.raisedSection) els.raisedSection.hidden = raised.length === 0;
   if (els.raisedList) {
-    els.raisedList.innerHTML = '';
+    els.raisedList.replaceChildren();
     for (const st of raised) {
       const row = document.createElement('div');
       row.className = 'mod-raised-item';
@@ -291,7 +291,7 @@ function renderSidebar(): void {
   });
 
   if (els.studentsList) {
-    els.studentsList.innerHTML = '';
+    els.studentsList.replaceChildren();
     for (const st of filtered) {
       const row = document.createElement('div');
       row.className = 'mod-student-row';
@@ -314,14 +314,19 @@ function renderSidebar(): void {
       main.className = 'mod-student-main';
       const name = document.createElement('div');
       name.className = 'mod-student-name';
-      const handPrefix = st.hand_raised
-        ? `✋ ${st.hand_queue_pos ? `#${st.hand_queue_pos} ` : ''}`
-        : '';
-      name.textContent = `${handPrefix}${formatModStationLabel(st)}`;
+      if (st.hand_raised) {
+        name.appendChild(createIcon('hand', 12));
+        const posText = st.hand_queue_pos ? ` #${st.hand_queue_pos} ` : ' ';
+        name.appendChild(document.createTextNode(posText));
+      }
+      name.appendChild(document.createTextNode(formatModStationLabel(st)));
       if (st.unread_chat_count > 0) {
         const badge = document.createElement('span');
         badge.className = 'mod-unread-dot';
-        badge.textContent = `💬 ${st.unread_chat_count}`;
+        badge.replaceChildren(
+          createIcon('messageSquare', 11),
+          document.createTextNode(` ${st.unread_chat_count}`),
+        );
         name.appendChild(badge);
       }
       const win = document.createElement('div');
@@ -362,7 +367,10 @@ function updateTargetHeader(): void {
   if (els.targetWindow) {
     if (st && st.online && st.hand_raised && st.hand_note) {
       const pos = st.hand_queue_pos ? `#${st.hand_queue_pos}` : '';
-      els.targetWindow.textContent = `✋ ${pos}: ${st.hand_note} · ${st.active_window || 'Pulpit'}`;
+      els.targetWindow.replaceChildren(
+        createIcon('hand', 12),
+        document.createTextNode(` ${pos}: ${st.hand_note} · ${st.active_window || 'Pulpit'}`),
+      );
     } else {
       els.targetWindow.textContent = st
         ? st.online
@@ -380,7 +388,7 @@ async function selectTargetStation(stationId: string): Promise<void> {
   modState.targetStationId = stationId;
   clearCanvas();
   if (els.arrowOverlay) {
-    els.arrowOverlay.innerHTML = '';
+    els.arrowOverlay.replaceChildren();
     els.arrowOverlay.setAttribute('hidden', '');
   }
   renderSidebar();
@@ -412,7 +420,7 @@ async function loadChatHistory(stationId: string): Promise<void> {
 function renderChat(): void {
   if (!modState.targetStationId || !els.chatMessages) return;
   const list = modState.chatThreads.get(modState.targetStationId) ?? [];
-  els.chatMessages.innerHTML = '';
+  els.chatMessages.replaceChildren();
   for (const m of list) {
     const row = document.createElement('div');
     const cls =
@@ -722,7 +730,7 @@ function bindEvents(): void {
   els.btnArrowClear?.addEventListener('click', async () => {
     if (!modState.targetStationId) return;
     if (els.arrowOverlay) {
-      els.arrowOverlay.innerHTML = '';
+      els.arrowOverlay.replaceChildren();
       els.arrowOverlay.setAttribute('hidden', '');
     }
     try {

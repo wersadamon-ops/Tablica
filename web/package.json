@@ -6,15 +6,20 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "lint": "biome check src",
+    "format": "biome format --write src"
   },
   "devDependencies": {
+    "@biomejs/biome": "^2.6.12",
     "@fontsource-variable/inter": "^5.3.2",
     "@tailwindcss/vite": "^4.3.5",
     "basecoat-css": "^1.5.0",
     "lucide": "^1.95.0",
     "tailwindcss": "^4.3.5",
     "typescript": "^5.7.2",
-    "vite": "^6.2.0"
+    "vite": "^6.2.0",
+    "vitest": "^5.1.2"
   }
 }

@@ -1,3 +1,5 @@
+import '@fontsource-variable/inter/wght.css';
+import '../styles/tokens.css';
 import '../styles/uczen.css';
 import type {
   FirstAidHelpRequest,
@@ -5,12 +7,15 @@ import type {
   FirstAidProgram,
   FirstAidStateResponse,
 } from '../types/protocol';
+import { type AppIconName, createIcon, hydrateIcons } from '../ui/icons';
+import { initThemeToggle } from '../ui/theme';
 
 interface SymptomDef {
   id: string;
   cel: string;
   title: string;
-  icon: string;
+  icon: AppIconName;
+  tone: 'blue' | 'emerald' | 'purple' | 'amber' | 'rose';
   shortDesc: string;
   shortcutLabel: string;
   instruction: string;
@@ -23,11 +28,12 @@ const SYMPTOMS: readonly SymptomDef[] = [
     id: 'zapisz_plik',
     cel: 'plik',
     title: 'Zapisz plik',
-    icon: '💾',
+    icon: 'save',
+    tone: 'blue',
     shortDesc: 'Nie wiesz, jak zapisać swoją pracę na dysku?',
     shortcutLabel: 'Ctrl + S',
     instruction:
-      'Przytrzymaj klawisz Ctrl i naciśnij literę S, albo kliknij menu „Plik” (czerwone kółko w lewym górnym rogu okna).',
+      'Przytrzymaj klawisz Ctrl i naciśnij literę S, albo kliknij menu „Plik” w lewym górnym rogu okna.',
     highlightedKeys: ['LCTRL', 'S'],
     programs: ['paint', 'word'],
   },
@@ -35,11 +41,12 @@ const SYMPTOMS: readonly SymptomDef[] = [
     id: 'cofnij_blad',
     cel: 'cofnij',
     title: 'Cofnij błąd',
-    icon: '↩️',
+    icon: 'undo2',
+    tone: 'emerald',
     shortDesc: 'Coś zniknęło lub zostało narysowane przez przypadek?',
     shortcutLabel: 'Ctrl + Z',
     instruction:
-      'Przytrzymaj klawisz Ctrl i naciśnij literę Z, albo kliknij strzałkę „Cofnij” wskazaną na górnym pasku.',
+      'Przytrzymaj klawisz Ctrl i naciśnij literę Z, albo kliknij strzałkę „Cofnij” na górnym pasku.',
     highlightedKeys: ['LCTRL', 'Z'],
     programs: ['paint', 'word', 'browser'],
   },
@@ -47,11 +54,12 @@ const SYMPTOMS: readonly SymptomDef[] = [
     id: 'polskie_znaki',
     cel: 'polskie_znaki',
     title: 'Polskie znaki (ą, ę)',
-    icon: '🇵🇱',
+    icon: 'type',
+    tone: 'purple',
     shortDesc: 'Zamiast ą, ę, ć, ł, ó, ś, ż pojawiają się dziwne znaki?',
     shortcutLabel: 'Prawy Alt + litera',
     instruction:
-      'Przytrzymaj PRAWY klawisz Alt (tuż obok spacji) i naciśnij literę (np. Prawy Alt + A = ą). Jeśli nadal nie działa, sprawdź czy na pasku zadań jest wybrany język POL.',
+      'Przytrzymaj prawy klawisz Alt (tuż obok spacji) i naciśnij literę (np. Prawy Alt + A = ą). Jeśli nadal nie działa, sprawdź czy na pasku zadań jest wybrany język POL.',
     highlightedKeys: ['RALT', 'A', 'E'],
     programs: ['word', 'browser'],
   },
@@ -59,11 +67,12 @@ const SYMPTOMS: readonly SymptomDef[] = [
     id: 'caps_lock',
     cel: 'caps_lock',
     title: 'Wielkie litery (Caps Lock)',
-    icon: '🔠',
-    shortDesc: 'Wszystkie litery piszą się WIELKIE lub hasło nie wchodzi?',
+    icon: 'keyboard',
+    tone: 'amber',
+    shortDesc: 'Wszystkie litery piszą się wielkie lub hasło nie wchodzi?',
     shortcutLabel: 'Caps Lock',
     instruction:
-      'Naciśnij jeden raz klawisz Caps Lock po lewej stronie klawiatury, aby wyłączyć tryb wielkich liter (zgaśnie lampka na klawiaturze).',
+      'Naciśnij jeden raz klawisz Caps Lock po lewej stronie klawiatury, aby wyłączyć tryb wielkich liter.',
     highlightedKeys: ['CAPS'],
     programs: ['word', 'browser'],
   },
@@ -71,11 +80,12 @@ const SYMPTOMS: readonly SymptomDef[] = [
     id: 'zniknelo_okno',
     cel: 'pasek_zadan',
     title: 'Zniknęło okno',
-    icon: '🪟',
+    icon: 'appWindow',
+    tone: 'rose',
     shortDesc: 'Program zniknął z ekranu albo został zminimalizowany?',
     shortcutLabel: 'Alt + Tab',
     instruction:
-      'Przytrzymaj klawisz Alt i naciśnij Tab, aby przełączyć okno, albo kliknij ikonę programu na dolnym pasku zadań (wskazanym czerwonym kółkiem).',
+      'Przytrzymaj klawisz Alt i naciśnij Tab, aby przełączyć okno, albo kliknij ikonę programu na dolnym pasku zadań.',
     highlightedKeys: ['LALT', 'TAB'],
     programs: ['paint', 'word', 'browser'],
   },
@@ -91,7 +101,6 @@ interface KeySpec {
 }
 
 const KEYBOARD_KEYS: readonly KeySpec[] = [
-  // Rząd 1
   { id: 'ESC', label: 'Esc', x: 10, y: 10, w: 40, h: 32 },
   { id: '1', label: '1', x: 56, y: 10, w: 36, h: 32 },
   { id: '2', label: '2', x: 96, y: 10, w: 36, h: 32 },
@@ -104,8 +113,7 @@ const KEYBOARD_KEYS: readonly KeySpec[] = [
   { id: '9', label: '9', x: 376, y: 10, w: 36, h: 32 },
   { id: '0', label: '0', x: 416, y: 10, w: 36, h: 32 },
   { id: 'BACK', label: '⌫', x: 456, y: 10, w: 74, h: 32 },
-  // Rząd 2
-  { id: 'TAB', label: 'Tab ⇄', x: 10, y: 48, w: 58, h: 32 },
+  { id: 'TAB', label: 'Tab', x: 10, y: 48, w: 58, h: 32 },
   { id: 'Q', label: 'Q', x: 72, y: 48, w: 36, h: 32 },
   { id: 'W', label: 'W', x: 112, y: 48, w: 36, h: 32 },
   { id: 'E', label: 'E', x: 152, y: 48, w: 36, h: 32 },
@@ -117,7 +125,6 @@ const KEYBOARD_KEYS: readonly KeySpec[] = [
   { id: 'O', label: 'O', x: 392, y: 48, w: 36, h: 32 },
   { id: 'P', label: 'P', x: 432, y: 48, w: 36, h: 32 },
   { id: 'ENTER', label: 'Enter', x: 472, y: 48, w: 58, h: 32 },
-  // Rząd 3
   { id: 'CAPS', label: 'Caps Lock', x: 10, y: 86, w: 70, h: 32 },
   { id: 'A', label: 'A', x: 84, y: 86, w: 36, h: 32 },
   { id: 'S', label: 'S', x: 124, y: 86, w: 36, h: 32 },
@@ -130,7 +137,6 @@ const KEYBOARD_KEYS: readonly KeySpec[] = [
   { id: 'L', label: 'L', x: 404, y: 86, w: 36, h: 32 },
   { id: 'SEMI', label: ';', x: 444, y: 86, w: 36, h: 32 },
   { id: 'QUOTE', label: "'", x: 484, y: 86, w: 46, h: 32 },
-  // Rząd 4
   { id: 'LSHIFT', label: 'Shift', x: 10, y: 124, w: 86, h: 32 },
   { id: 'Z', label: 'Z', x: 100, y: 124, w: 36, h: 32 },
   { id: 'X', label: 'X', x: 140, y: 124, w: 36, h: 32 },
@@ -142,7 +148,6 @@ const KEYBOARD_KEYS: readonly KeySpec[] = [
   { id: 'COMMA', label: ',', x: 380, y: 124, w: 36, h: 32 },
   { id: 'DOT', label: '.', x: 420, y: 124, w: 36, h: 32 },
   { id: 'RSHIFT', label: 'Shift', x: 460, y: 124, w: 70, h: 32 },
-  // Rząd 5
   { id: 'LCTRL', label: 'Ctrl', x: 10, y: 162, w: 58, h: 32 },
   { id: 'WIN', label: 'Win', x: 72, y: 162, w: 46, h: 32 },
   { id: 'LALT', label: 'Alt', x: 122, y: 162, w: 50, h: 32 },
@@ -245,14 +250,14 @@ function renderTiles(): void {
   for (const symptom of visible) {
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.className = 'aid-tile';
+    btn.className = `aid-tile is-tone-${symptom.tone}`;
     btn.setAttribute('role', 'listitem');
     btn.dataset.symptomId = symptom.id;
 
     const iconEl = document.createElement('span');
     iconEl.className = 'aid-tile-icon';
     iconEl.setAttribute('aria-hidden', 'true');
-    iconEl.textContent = symptom.icon;
+    iconEl.appendChild(createIcon(symptom.icon, 22));
 
     const titleEl = document.createElement('h2');
     titleEl.className = 'aid-tile-title';
@@ -285,16 +290,16 @@ function startExpertCountdown(): void {
   clearExpertTimer();
   let remaining = EXPERT_UNLOCK_SECS;
   btnAidExpert.disabled = true;
-  btnAidExpert.textContent = `Dalej nie działa – wołam Eksperta (${remaining} s)`;
+  btnAidExpert.textContent = `Dalej nie działa — wołam Eksperta (${remaining} s)`;
 
   expertTimerId = window.setInterval(() => {
     remaining -= 1;
     if (remaining <= 0) {
       clearExpertTimer();
       btnAidExpert.disabled = false;
-      btnAidExpert.textContent = 'Dalej nie działa – wołam Eksperta';
+      btnAidExpert.textContent = 'Dalej nie działa — wołam Eksperta';
     } else {
-      btnAidExpert.textContent = `Dalej nie działa – wołam Eksperta (${remaining} s)`;
+      btnAidExpert.textContent = `Dalej nie działa — wołam Eksperta (${remaining} s)`;
     }
   }, 1000);
 }
@@ -315,14 +320,17 @@ async function triggerLocalAssistant(cel: string): Promise<void> {
   } catch {
     aidAssistantHint.hidden = false;
     aidAssistantHint.textContent =
-      'Lokalny program AsystentUcznia.exe nie odpowiada na porcie 48123 — skorzystaj z podświetlonej klawiatury poniżej lub poproś nauczyciela o plik AsystentUcznia.exe.';
+      'Lokalny program AsystentUcznia.exe nie odpowiada na porcie 48123 — skorzystaj z podświetlonej klawiatury powyżej lub poproś nauczyciela o pomoc.';
   }
 }
 
 async function openSymptomGuide(symptom: SymptomDef): Promise<void> {
   currentSymptom = symptom;
   aidDialogBadge.textContent = symptom.shortcutLabel;
-  aidDialogTitle.textContent = `${symptom.icon} ${symptom.title}`;
+  aidDialogTitle.replaceChildren(
+    createIcon(symptom.icon, 20),
+    document.createTextNode(` ${symptom.title}`),
+  );
   aidDialogInstruction.textContent = symptom.instruction;
   aidKeyboardWrap.replaceChildren(renderKeyboardSvg(symptom.highlightedKeys));
   startExpertCountdown();
@@ -397,12 +405,15 @@ async function callExpert(): Promise<void> {
     showToast(`Zgłoszono do Eksperta: „${currentSymptom.title}”${posText}`, 'success');
   } catch {
     btnAidExpert.disabled = false;
-    btnAidExpert.textContent = 'Dalej nie działa – wołam Eksperta';
+    btnAidExpert.textContent = 'Dalej nie działa — wołam Eksperta';
     showToast('Nie udało się wysłać zgłoszenia do nauczyciela.', 'error');
   }
 }
 
 function init(): void {
+  hydrateIcons();
+  initThemeToggle('btn-aid-theme', 'aid-theme-icon');
+
   try {
     const savedName = localStorage.getItem(STATION_NAME_STORAGE_KEY);
     if (savedName) {

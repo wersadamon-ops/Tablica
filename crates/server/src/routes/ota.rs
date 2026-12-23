@@ -330,6 +330,108 @@ pub(super) async fn get_ota_download(
     Ok(resp)
 }
 
+fn parse_semver_tuple(raw: &str) -> Option<(u32, u32, u32)> {
+    let trimmed = raw
+        .trim()
+        .trim_start_matches(['v', 'V'])
+        .split('-')
+        .next()?
+        .trim();
+    let mut parts = trimmed.split('.');
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    let patch = parts.next()?.parse().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+
+pub(super) fn should_auto_ota_agent(agent_version: &str, server_version: &str) -> bool {
+    match (
+        parse_semver_tuple(agent_version),
+        parse_semver_tuple(server_version),
+    ) {
+        (Some(agent), Some(server)) => agent < server,
+        _ => false,
+    }
+}
+
+pub(super) async fn maybe_auto_ota_station(
+    state: SharedState,
+    station_id: String,
+    agent_version: String,
+) {
+    let server_version = env!("CARGO_PKG_VERSION");
+    if !should_auto_ota_agent(&agent_version, server_version) {
+        return;
+    }
+
+    tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+
+    let should_dispatch = {
+        let mut guard = state.write().await;
+        if guard.auto_ota_attempted.contains(&station_id)
+            || guard.ota_pending.contains_key(&station_id)
+        {
+            false
+        } else {
+            let has_bin = guard.paths.has_student_agent_binary()
+                || (guard.paths.resolve_ota_binary("helper").is_some()
+                    && guard.paths.resolve_ota_binary("service").is_some());
+            let still_outdated = guard
+                .agents
+                .get(&station_id)
+                .map(|c| should_auto_ota_agent(&c.summary.agent_version, server_version))
+                .unwrap_or(false);
+            if has_bin && still_outdated {
+                guard.auto_ota_attempted.insert(station_id.clone());
+                true
+            } else {
+                false
+            }
+        }
+    };
+
+    if !should_dispatch {
+        return;
+    }
+
+    let req = OtaTriggerReq {
+        station_ids: vec![station_id.clone()],
+        version: None,
+        base_url: None,
+    };
+    match post_ota_trigger(State(state), Some(Json(req))).await {
+        Ok(_) => tracing::info!(
+            station_id = %station_id,
+            agent_version = %agent_version,
+            target_version = %server_version,
+            "Automatycznie wysłano aktualizację OTA do ucznia"
+        ),
+        Err((_, body)) => tracing::warn!(
+            station_id = %station_id,
+            error = %body.0,
+            "Nie udało się automatycznie wysłać OTA do ucznia"
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_auto_ota_agent;
+
+    #[test]
+    fn should_auto_ota_agent_compares_semver_safely() {
+        assert!(should_auto_ota_agent("4.0.0", "4.1.0"));
+        assert!(should_auto_ota_agent("v3.9.2", "4.1.0"));
+        assert!(!should_auto_ota_agent("4.1.0", "4.1.0"));
+        assert!(!should_auto_ota_agent("4.2.0", "4.1.0"));
+        assert!(!should_auto_ota_agent("", "4.1.0"));
+        assert!(!should_auto_ota_agent("dev", "4.1.0"));
+    }
+}
+
 // ============================================================================
 // WEBSOCKET: AGENT (/ws/agent)
 // ============================================================================

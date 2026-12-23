@@ -1,7 +1,6 @@
 import '@fontsource-variable/inter/wght.css';
-import './styles/main.css';
-import './styles/v6-shadcn.css';
-import { initCommandPalette } from './ui/commandPalette';
+import './styles/tokens.css';
+import './styles/teacher.css';
 import {
   apiPost,
   closeAllOpenDialogs,
@@ -18,7 +17,7 @@ import {
 } from './net/http';
 import { applySnapshot, connectWebSockets, initWsDispatcher, refreshStateSilently } from './net/ws';
 import { closeWebSocket, connectVideoWebSocket, sendWs } from './net/wsTransport';
-import { els, state, type NormalizedPoint } from './state/store';
+import { els, type NormalizedPoint, state } from './state/store';
 import type {
   ArrowResponse,
   AuthLoginResponse,
@@ -34,6 +33,7 @@ import type {
   GetStateResponse,
   MouseBtn,
   OtaTriggerResponse,
+  PollPresetKind,
   PowerKind,
   RunShellResponse,
   SendFileResponse,
@@ -41,41 +41,6 @@ import type {
   ShellKind,
   UpsertMacroResponse,
 } from './types/protocol';
-import {
-  appendConsoleLine,
-  cancelPendingMouseMove,
-  clearFocusArrowOverlay,
-  clearFocusCanvas,
-  exitFocusFullscreen,
-  flushPendingMouseMove,
-  keyboardEventToVk,
-  pushStationTerminalLine,
-  registerFocusHooks,
-  releaseAllPressedKeys,
-  sendRemoteInput,
-  setArrowModeActive,
-  setFocusChatOpen,
-  setRemoteControlActive,
-  showFocusArrowPreview,
-  toggleFocusFullscreen,
-  updateFocusFullscreenUi,
-  updateTermPrompt,
-} from './ui/focus';
-import {
-  closeAllStationCardMenus,
-  closeHandsQueuePopover,
-  getFilteredStations,
-  patchCardChatBadge,
-  registerGridHooks,
-  renderStationsGrid,
-  setLivePreviewEnabled,
-  setupMarqueeSelection,
-  syncVisibleStationsToServer,
-  toggleHandsQueuePopover,
-  updateLivePreviewToggleUI,
-  updateSelectionUI,
-} from './ui/grid';
-import { redrawCachedGridCanvases, releaseAllGridCanvases } from './ui/gridCanvas';
 import {
   applyPollPreset,
   openCheckinDialog,
@@ -89,6 +54,52 @@ import {
   syncTimerFinishSubpathVisibility,
   updateTimerUI,
 } from './ui/classroomTools';
+import { initCommandPalette } from './ui/commandPalette';
+import {
+  appendConsoleLine,
+  cancelPendingMouseMove,
+  clearFocusArrowOverlay,
+  clearFocusCanvas,
+  exitFocusFullscreen,
+  flushPendingMouseMove,
+  handleFocusNextRaisedHand,
+  keyboardEventToVk,
+  navigateFocusStation,
+  pushStationTerminalLine,
+  registerFocusHooks,
+  releaseAllPressedKeys,
+  sendRemoteInput,
+  setArrowModeActive,
+  setFocusChatOpen,
+  setFocusZoom1x1,
+  setRemoteControlActive,
+  showFocusArrowPreview,
+  toggleFocusFullscreen,
+  toggleFocusInfoBar,
+  toggleFocusTerminal,
+  updateFocusFullscreenUi,
+  updateTermPrompt,
+} from './ui/focus';
+import {
+  applyOfftaskRadarUI,
+  closeAllStationCardMenus,
+  closeHandsQueuePopover,
+  getFilteredStations,
+  patchCardChatBadge,
+  registerGridHooks,
+  renderClassPulseBar,
+  renderStationsGrid,
+  setGridDensity,
+  setGridSort,
+  setLivePreviewEnabled,
+  setupMarqueeSelection,
+  syncVisibleStationsToServer,
+  toggleHandsQueuePopover,
+  updateLivePreviewToggleUI,
+  updateSelectionUI,
+} from './ui/grid';
+import { redrawCachedGridCanvases, releaseAllGridCanvases } from './ui/gridCanvas';
+import { hydrateIcons } from './ui/icons';
 import {
   closeCollectedFilePreview,
   downloadStudentAgent,
@@ -119,6 +130,8 @@ import {
   setPersonalizationPolicy,
   toggleClassroomMode,
 } from './ui/policies';
+import { playUiSound, saveUiSoundsPreference } from './ui/soundFx';
+import { initThemeToggle } from './ui/theme';
 import {
   deleteSelectedTemplate,
   loadSelectedTemplate,
@@ -130,7 +143,6 @@ import {
   toggleVoiceBroadcast,
   triggerWakeOnLan,
 } from './ui/voiceSteps';
-import type { PollPresetKind } from './types/protocol';
 
 function switchToAuthScreen(errorMessage = ''): void {
   state.authenticated = false;
@@ -281,26 +293,6 @@ function bindEvents(): void {
     });
   }
 
-  const closeSendActionMenu = (): void => {
-    if (els.sendActionMenu) els.sendActionMenu.hidden = true;
-    els.btnOpenSendMenu?.setAttribute('aria-expanded', 'false');
-  };
-
-  if (els.btnOpenSendMenu && els.sendActionMenu) {
-    els.btnOpenSendMenu.addEventListener('click', (e: MouseEvent) => {
-      e.stopPropagation();
-      if (!els.sendActionMenu || !els.btnOpenSendMenu) return;
-      const willOpen = els.sendActionMenu.hidden;
-      els.sendActionMenu.hidden = !willOpen;
-      els.btnOpenSendMenu.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
-    });
-    for (const item of els.sendActionMenu.querySelectorAll('.send-menu-item')) {
-      item.addEventListener('click', () => {
-        closeSendActionMenu();
-      });
-    }
-  }
-
   const setItSidebarTab = (tab: 'policies' | 'tools'): void => {
     state.itSidebarTab = tab;
     const isPolicies = tab === 'policies';
@@ -348,15 +340,6 @@ function bindEvents(): void {
 
   document.addEventListener('click', (e: MouseEvent) => {
     const target = e.target;
-    if (els.sendActionMenu && !els.sendActionMenu.hidden) {
-      if (
-        target instanceof Node &&
-        !els.sendActionMenu.contains(target) &&
-        target !== els.btnOpenSendMenu
-      ) {
-        closeSendActionMenu();
-      }
-    }
     if (els.handsQueuePopover && !els.handsQueuePopover.hidden) {
       if (
         target instanceof Node &&
@@ -366,7 +349,7 @@ function bindEvents(): void {
         closeHandsQueuePopover();
       }
     }
-    if (!(target instanceof Element) || !target.closest('.station-screen-wrap')) {
+    if (!(target instanceof Element) || !target.closest('.station-head-menu-wrap')) {
       closeAllStationCardMenus();
     }
   });
@@ -417,12 +400,13 @@ function bindEvents(): void {
   });
 
   els.btnOpenCheckin?.addEventListener('click', () => {
-    closeSendActionMenu();
     openCheckinDialog();
   });
 
   if (els.dialogTimer) {
-    for (const presetBtn of els.dialogTimer.querySelectorAll<HTMLButtonElement>('[data-timer-preset]')) {
+    for (const presetBtn of els.dialogTimer.querySelectorAll<HTMLButtonElement>(
+      '[data-timer-preset]',
+    )) {
       presetBtn.addEventListener('click', () => {
         const secs = Number.parseInt(presetBtn.dataset.timerPreset || '900', 10);
         if (els.timerMinutesInput && Number.isFinite(secs) && secs > 0) {
@@ -459,7 +443,9 @@ function bindEvents(): void {
   });
 
   if (els.dialogPoll) {
-    for (const presetBtn of els.dialogPoll.querySelectorAll<HTMLButtonElement>('[data-poll-preset]')) {
+    for (const presetBtn of els.dialogPoll.querySelectorAll<HTMLButtonElement>(
+      '[data-poll-preset]',
+    )) {
       presetBtn.addEventListener('click', () => {
         const kind = (presetBtn.dataset.pollPreset || 'thermometer') as PollPresetKind;
         applyPollPreset(kind);
@@ -539,7 +525,9 @@ function bindEvents(): void {
 
   els.firstAidProgramGroup?.addEventListener('click', (e: MouseEvent) => {
     const target =
-      e.target instanceof Element ? e.target.closest<HTMLButtonElement>('[data-first-aid-program]') : null;
+      e.target instanceof Element
+        ? e.target.closest<HTMLButtonElement>('[data-first-aid-program]')
+        : null;
     if (!target) return;
     const prog = target.dataset.firstAidProgram as FirstAidProgram | undefined;
     if (!prog) return;
@@ -549,12 +537,16 @@ function bindEvents(): void {
           active_program: prog,
         });
         state.snapshot.first_aid_program = res.active_program;
-        for (const btn of els.firstAidProgramGroup?.querySelectorAll<HTMLButtonElement>('[data-first-aid-program]') ?? []) {
+        for (const btn of els.firstAidProgramGroup?.querySelectorAll<HTMLButtonElement>(
+          '[data-first-aid-program]',
+        ) ?? []) {
           const active = btn.dataset.firstAidProgram === res.active_program;
           btn.classList.toggle('is-active', active);
           btn.setAttribute('aria-pressed', active ? 'true' : 'false');
         }
-        showToast(`Wizualne Pogotowie: filtr programu zmieniony na „${target.textContent ?? prog}”.`);
+        showToast(
+          `Wizualne Pogotowie: filtr programu zmieniony na „${target.textContent ?? prog}”.`,
+        );
       } catch (err) {
         showToast(getErrorMessage(err), 'error');
       }
@@ -692,43 +684,10 @@ function bindEvents(): void {
     }
   }
 
-  // Przełącznik motywu jasny / ciemny (A4 + Tailwind v4 .dark)
-  const applyTheme = (dark: boolean): void => {
-    if (dark) {
-      document.documentElement.setAttribute('data-theme', 'dark');
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.removeAttribute('data-theme');
-      document.documentElement.classList.remove('dark');
-    }
-    const icon = document.getElementById('theme-toggle-icon');
-    if (icon) icon.textContent = dark ? '☀' : '☾';
-  };
-  try {
-    applyTheme(localStorage.getItem('tablica_theme') === 'dark');
-  } catch {
-    applyTheme(false);
-  }
-  document.getElementById('btn-toggle-theme')?.addEventListener('click', () => {
-    const nextDark = document.documentElement.getAttribute('data-theme') !== 'dark';
-    const docWithVt = document as Document & {
-      startViewTransition?: (cb: () => void) => unknown;
-    };
-    if (typeof docWithVt.startViewTransition === 'function') {
-      docWithVt.startViewTransition(() => applyTheme(nextDark));
-    } else {
-      applyTheme(nextDark);
-    }
-    try {
-      localStorage.setItem('tablica_theme', nextDark ? 'dark' : 'light');
-    } catch {
-      // brak dostępu do localStorage
-    }
-  });
-
+  initThemeToggle('btn-toggle-theme', 'theme-toggle-icon');
   initCommandPalette();
 
-  // Popovery belki górnej v6 (Lekcja ▾ oraz ⚙)
+  // Popovery belki górnej v7 (Lekcja oraz Ustawienia)
   const setupPopoverMenu = (btnId: string, menuId: string): void => {
     const btn = document.getElementById(btnId);
     const menu = document.getElementById(menuId);
@@ -740,7 +699,7 @@ function bindEvents(): void {
     btn.addEventListener('click', (ev: MouseEvent) => {
       ev.stopPropagation();
       const willOpen = menu.hidden;
-      document.querySelectorAll<HTMLElement>('.v6-popover').forEach((p) => {
+      document.querySelectorAll<HTMLElement>('.v7-popover').forEach((p) => {
         p.hidden = true;
       });
       menu.hidden = !willOpen;
@@ -787,9 +746,7 @@ function bindEvents(): void {
 
   els.formLock?.addEventListener('submit', async (e: SubmitEvent) => {
     e.preventDefault();
-    const msg =
-      els.lockMessageInput?.value.trim() ||
-      'Pauza na chwilę — spójrz na tablicę';
+    const msg = els.lockMessageInput?.value.trim() || 'Pauza na chwilę — spójrz na tablicę';
     const hardRadio = document.getElementById('lock-pause-hard') as HTMLInputElement | null;
     const graceCheck = document.getElementById('lock-grace-5s') as HTMLInputElement | null;
     const softPause = !(hardRadio?.checked ?? false);
@@ -868,10 +825,7 @@ function bindEvents(): void {
         } else {
           const text = els.sendQuickContent?.value ?? '';
           if (!text.trim()) {
-            showToast(
-              'Wybierz plik z dysku albo wpisz treść szybkiego pliku tekstowego.',
-              'error',
-            );
+            showToast('Wybierz plik z dysku albo wpisz treść szybkiego pliku tekstowego.', 'error');
             return;
           }
           bytesBase64 = encodeUtf8Base64(text);
@@ -984,10 +938,7 @@ function bindEvents(): void {
         restart: 'restartu',
         logoff: 'wylogowania',
       };
-      showToast(
-        `Wysłano polecenie ${actionLabels[action]} (${getScopeDescription()}).`,
-        'success',
-      );
+      showToast(`Wysłano polecenie ${actionLabels[action]} (${getScopeDescription()}).`, 'success');
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     } finally {
@@ -1058,10 +1009,7 @@ function bindEvents(): void {
 
   els.btnCopyCert?.addEventListener('click', () => {
     if (state.pairingData?.cert_sha256) {
-      void copyToClipboard(
-        state.pairingData.cert_sha256,
-        'Skopiowano odcisk certyfikatu SHA-256.',
-      );
+      void copyToClipboard(state.pairingData.cert_sha256, 'Skopiowano odcisk certyfikatu SHA-256.');
     }
   });
 
@@ -1132,7 +1080,7 @@ function bindEvents(): void {
   els.btnClearDockConsole?.addEventListener('click', (e: MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (els.dockConsoleLog) els.dockConsoleLog.innerHTML = '';
+    if (els.dockConsoleLog) els.dockConsoleLog.replaceChildren();
     state.dockLogCount = 0;
     if (els.dockLogCount) {
       els.dockLogCount.textContent = '0';
@@ -1153,10 +1101,6 @@ function bindEvents(): void {
       closeAllStationCardMenus();
       if (els.handsQueuePopover && !els.handsQueuePopover.hidden) {
         closeHandsQueuePopover();
-        return;
-      }
-      if (els.sendActionMenu && !els.sendActionMenu.hidden) {
-        closeSendActionMenu();
         return;
       }
       if (els.itSidebar?.classList.contains('is-open')) {
@@ -1298,7 +1242,9 @@ function bindEvents(): void {
         active: nextLocked,
         message: state.lastLockMessage,
       });
-      showToast(`${nextLocked ? 'Zablokowano' : 'Odblokowano'} ${getStationName(state.focusStationId)}`);
+      showToast(
+        `${nextLocked ? 'Zablokowano' : 'Odblokowano'} ${getStationName(state.focusStationId)}`,
+      );
     } catch (err) {
       showToast(getErrorMessage(err), 'error');
     }
@@ -1312,6 +1258,32 @@ function bindEvents(): void {
   els.focusBtnSendWin?.addEventListener('click', () => {
     sendRemoteInput({ kind: 'key_event', vk: 91, down: true });
     sendRemoteInput({ kind: 'key_event', vk: 91, down: false });
+  });
+
+  els.btnFocusPrev?.addEventListener('click', () => {
+    navigateFocusStation(-1);
+  });
+
+  els.btnFocusNext?.addEventListener('click', () => {
+    navigateFocusStation(1);
+  });
+
+  els.btnFocusNextHand?.addEventListener('click', () => {
+    void handleFocusNextRaisedHand(async (stationId) => {
+      await setHandRaised(false, [stationId]);
+    });
+  });
+
+  els.btnFocusZoom?.addEventListener('click', () => {
+    setFocusZoom1x1(!state.focusZoom1x1);
+  });
+
+  els.btnFocusInfoToggle?.addEventListener('click', () => {
+    toggleFocusInfoBar();
+  });
+
+  els.btnFocusTerminalToggle?.addEventListener('click', () => {
+    toggleFocusTerminal();
   });
 
   els.focusBtnFullscreen?.addEventListener('click', () => {
@@ -1606,7 +1578,7 @@ function bindEvents(): void {
     if (state.focusStationId) {
       state.terminalLogs.set(state.focusStationId, []);
     }
-    if (els.focusTermOutput) els.focusTermOutput.innerHTML = '';
+    if (els.focusTermOutput) els.focusTermOutput.replaceChildren();
     appendConsoleLine(els.focusTermOutput, 'Terminal wyczyszczony.', 'is-meta');
   });
 
@@ -1726,11 +1698,120 @@ async function init(): Promise<void> {
   });
   initWsDispatcher();
 
+  hydrateIcons();
   setupDialogStandards();
   setupMarqueeSelection();
   bindEvents();
   updateLivePreviewToggleUI();
   updateTermPrompt();
+
+  els.pulseTimerBtn?.addEventListener('click', () => openTimerDialog());
+  els.pulseStepsBtn?.addEventListener('click', () => els.dialogSteps?.showModal());
+  els.pulsePollBtn?.addEventListener('click', () => openPollDialog());
+  els.pulseHandsBtn?.addEventListener('click', () => {
+    const firstRaised = state.snapshot.stations
+      .filter((s) => s.online && s.hand_raised)
+      .sort((a, b) => (a.hand_queue_pos ?? 9999) - (b.hand_queue_pos ?? 9999))[0];
+    if (firstRaised) {
+      els.btnRaisedHandsPill?.click();
+    }
+  });
+  els.pulseOfftaskBtn?.addEventListener('click', () => {
+    if (!state.offtaskRadarEnabled) return;
+    state.offtaskFilterOnly = !state.offtaskFilterOnly;
+    renderStationsGrid();
+    renderClassPulseBar();
+  });
+  applyOfftaskRadarUI();
+  els.btnOfftaskRadar?.addEventListener('click', () => {
+    state.offtaskRadarEnabled = !state.offtaskRadarEnabled;
+    if (!state.offtaskRadarEnabled) {
+      state.offtaskFilterOnly = false;
+    }
+    try {
+      localStorage.setItem('tablica_v8_offtask_enabled', state.offtaskRadarEnabled ? '1' : '0');
+    } catch {
+      // brak dostępu do localStorage
+    }
+    applyOfftaskRadarUI();
+    renderStationsGrid();
+    renderClassPulseBar();
+  });
+  els.btnOfftaskConfig?.addEventListener('click', () => {
+    if (els.offtaskKeywordsInput) {
+      els.offtaskKeywordsInput.value = state.offtaskKeywords.join(', ');
+    }
+    els.dialogOfftaskConfig?.showModal();
+  });
+  els.btnCloseOfftaskConfig?.addEventListener('click', () => els.dialogOfftaskConfig?.close());
+  els.btnCancelOfftaskConfig?.addEventListener('click', () => els.dialogOfftaskConfig?.close());
+  els.formOfftaskConfig?.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const raw = els.offtaskKeywordsInput?.value ?? '';
+    const parsed = raw
+      .split(',')
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+    if (parsed.length === 0) {
+      showToast('Lista słów kluczowych nie może być pusta.', 'error');
+      return;
+    }
+    state.offtaskKeywords = parsed;
+    try {
+      localStorage.setItem('tablica_v8_offtask_keywords', parsed.join(', '));
+    } catch {
+      // brak dostępu do localStorage
+    }
+    els.dialogOfftaskConfig?.close();
+    renderStationsGrid();
+    renderClassPulseBar();
+    showToast(`Zaktualizowano radar (${parsed.length} słów)`, 'success');
+  });
+  els.gridSortSelect?.addEventListener('change', () => {
+    const val = els.gridSortSelect?.value;
+    if (val === 'priority' || val === 'name' || val === 'steps' || val === 'offtask') {
+      setGridSort(val);
+    }
+  });
+  els.btnDensityS?.addEventListener('click', () => setGridDensity('s'));
+  els.btnDensityM?.addEventListener('click', () => setGridDensity('m'));
+  els.btnDensityL?.addEventListener('click', () => setGridDensity('l'));
+
+  const syncUiSoundsButton = (): void => {
+    const btn = els.btnUiSounds;
+    if (!btn) return;
+    btn.classList.toggle('is-active', state.uiSoundsEnabled);
+    btn.setAttribute('aria-pressed', state.uiSoundsEnabled ? 'true' : 'false');
+  };
+  syncUiSoundsButton();
+  els.btnUiSounds?.addEventListener('click', () => {
+    state.uiSoundsEnabled = !state.uiSoundsEnabled;
+    saveUiSoundsPreference(state.uiSoundsEnabled);
+    syncUiSoundsButton();
+    if (state.uiSoundsEnabled) {
+      playUiSound('submit', true);
+    }
+  });
+
+  const syncCalmModeUI = (): void => {
+    const btn = els.btnCalmMode;
+    if (btn) {
+      btn.classList.toggle('is-active', state.calmMode);
+      btn.setAttribute('aria-pressed', state.calmMode ? 'true' : 'false');
+    }
+    const container = els.stationsContainer ?? document.getElementById('stations-container');
+    container?.classList.toggle('is-calm-mode', state.calmMode);
+  };
+  syncCalmModeUI();
+  els.btnCalmMode?.addEventListener('click', () => {
+    state.calmMode = !state.calmMode;
+    try {
+      localStorage.setItem('tablica_v8_calm_mode', state.calmMode ? '1' : '0');
+    } catch {
+      // brak dostępu do localStorage
+    }
+    syncCalmModeUI();
+  });
 
   try {
     const res = await fetch('/api/auth/me', { credentials: 'same-origin' });

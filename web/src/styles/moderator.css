@@ -1,49 +1,23 @@
-:root {
-  color-scheme: light;
-  --bg: #f8fafc;
-  --surface: #ffffff;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --muted: #64748b;
-  --primary: #2563eb;
-  --primary-soft: #eff6ff;
-  --accent: #f97316;
-  --accent-soft: #fff7ed;
-  --warn: #d97706;
-  --warn-soft: #fef3c7;
-  --danger: #dc2626;
-  --danger-soft: #fee2e2;
-  --ok: #16a34a;
-  --ok-soft: #dcfce7;
-}
+/* ============================================================================
+ * Tablica v7.0 — Moderator Panel Stylesheet (OKLCH Light & Dark)
+ * ============================================================================ */
 
-* {
-  box-sizing: border-box;
-}
-
-html,
 body {
-  margin: 0;
-  padding: 0;
-  height: 100%;
-  font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-  background: var(--bg);
-  color: var(--text);
-}
-
-[hidden] {
-  display: none !important;
-}
-
-:where(a, button, input, select, textarea):focus-visible {
-  outline: 2.5px solid var(--primary);
-  outline-offset: 2px;
+  background-image:
+    radial-gradient(
+      ellipse 70% 42% at 20% -10%,
+      color-mix(in oklab, var(--purple) 14%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(circle, var(--dot-grid) 1px, transparent 1px);
+  background-size: 100% 100%, 22px 22px;
+  background-attachment: fixed;
 }
 
 .mod-app-shell {
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100dvh;
 }
 
 .mod-topbar {
@@ -51,8 +25,10 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 12px;
-  padding: 10px 18px;
-  background: var(--surface);
+  min-height: 56px;
+  padding: 9px 18px;
+  background: color-mix(in oklab, var(--surface) 88%, transparent);
+  backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--border);
 }
 
@@ -62,27 +38,34 @@ body {
   gap: 10px;
 }
 
+.mod-brand-logo {
+  border-radius: 7px;
+  flex-shrink: 0;
+}
+
 .mod-brand strong {
   display: block;
-  font-size: 15px;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
 }
 
 .mod-identity {
   display: block;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 
 .mod-badge {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  border: 1px solid #bfdbfe;
-  font-size: 12px;
+  padding: 3px 9px;
+  border-radius: var(--radius-pill);
+  background: var(--purple-soft);
+  color: var(--purple-text);
+  border: 1px solid var(--purple-border);
+  font-size: 11px;
   font-weight: 800;
   letter-spacing: 0.04em;
 }
@@ -90,29 +73,31 @@ body {
 .mod-topbar-actions {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .mod-ws-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 5px 10px;
-  border-radius: 999px;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   font-weight: 600;
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-subtle);
+  color: var(--fg-secondary);
 }
 
 .mod-ws-dot {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: var(--muted);
+  background: var(--fg-muted);
 }
 
-.mod-ws-pill.is-online .mod-ws-dot { background: var(--ok); }
+.mod-ws-pill.is-online .mod-ws-dot { background: var(--success); }
 .mod-ws-pill.is-offline .mod-ws-dot { background: var(--danger); }
 .mod-ws-pill.is-connecting .mod-ws-dot { background: var(--warn); }
 
@@ -127,25 +112,26 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 12px;
+  padding: 14px;
   border-right: 1px solid var(--border);
-  background: #f1f5f9;
+  background: var(--surface-subtle);
   overflow-y: auto;
 }
 
 .mod-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px;
+  border-radius: var(--radius-lg);
+  padding: 13px;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 9px;
+  box-shadow: var(--shadow-xs);
 }
 
 .mod-raised-card {
-  border-color: #f59e0b;
-  background: #fffbeb;
+  border-color: var(--warn-border);
+  background: var(--warn-soft);
 }
 
 .mod-section-head {
@@ -157,8 +143,11 @@ body {
 
 .mod-section-head h2 {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .mod-count-pill,
@@ -166,14 +155,16 @@ body {
   font-size: 11.5px;
   font-weight: 700;
   padding: 2px 8px;
-  border-radius: 999px;
-  background: #e2e8f0;
-  color: #334155;
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
+  border: 1px solid var(--border);
+  color: var(--fg-secondary);
 }
 
 .mod-count-pill.is-warn {
   background: var(--warn-soft);
-  color: #b45309;
+  border-color: var(--warn-border);
+  color: var(--warn-text);
 }
 
 .mod-raised-list,
@@ -190,14 +181,10 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 6px 8px;
-  border-radius: 8px;
-  background: #ffffff;
-  border: 1px solid #fde68a;
-}
-
-.mod-raised-item strong {
-  font-size: 13px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  border: 1px solid var(--warn-border);
 }
 
 .mod-raised-info {
@@ -205,9 +192,13 @@ body {
   flex: 1;
 }
 
+.mod-raised-item strong {
+  font-size: 13px;
+}
+
 .mod-raised-note {
-  font-size: 11px;
-  color: #92400e;
+  font-size: 11.5px;
+  color: var(--warn-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -217,22 +208,23 @@ body {
 .mod-student-row {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 8px;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
+  background: var(--surface);
   cursor: pointer;
-  background: #ffffff;
+  transition: border-color 140ms ease, background 140ms ease;
 }
 
 .mod-student-row:hover {
-  border-color: #93c5fd;
-  background: #f8fafc;
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
 }
 
 .mod-student-row.is-active {
-  border-color: var(--primary);
-  background: var(--primary-soft);
+  border-color: var(--purple);
+  background: var(--purple-soft);
 }
 
 .mod-student-main {
@@ -250,7 +242,7 @@ body {
 
 .mod-student-win {
   font-size: 11.5px;
-  color: var(--muted);
+  color: var(--fg-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -260,9 +252,9 @@ body {
   font-size: 11px;
   font-weight: 700;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--danger-text);
 }
 
 .mod-search,
@@ -273,11 +265,11 @@ body {
   width: 100%;
   padding: 7px 10px;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font: inherit;
   font-size: 13px;
   background: var(--surface);
-  color: var(--text);
+  color: var(--fg);
 }
 
 .mod-broadcast-form {
@@ -291,7 +283,7 @@ body {
   align-items: center;
   gap: 6px;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 
 .mod-main {
@@ -299,30 +291,43 @@ body {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: 12px;
+  padding: 14px;
 }
 
 .mod-empty-stage {
   flex: 1 1 auto;
   display: grid;
   place-items: center;
-  border: 2px dashed var(--border);
-  border-radius: 14px;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: var(--radius-lg);
   background: var(--surface);
   text-align: center;
-  padding: 24px;
+  padding: 28px;
+}
+
+.mod-empty-icon {
+  width: 56px;
+  height: 56px;
+  margin: 0 auto 14px;
+  border-radius: 14px;
+  background: var(--purple-soft);
+  color: var(--purple-text);
+  display: grid;
+  place-items: center;
 }
 
 .mod-empty-inner h2 {
-  margin: 0 0 8px;
+  margin: 0 0 6px;
   font-size: 18px;
+  font-weight: 700;
 }
 
 .mod-empty-inner p {
   margin: 0;
-  color: var(--muted);
-  max-width: 460px;
+  color: var(--fg-muted);
+  max-width: 440px;
   font-size: 14px;
+  line-height: 1.5;
 }
 
 .mod-workspace {
@@ -340,7 +345,7 @@ body {
   gap: 12px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 10px 14px;
 }
 
@@ -352,7 +357,7 @@ body {
 .mod-target-window {
   margin: 2px 0 0;
   font-size: 12.5px;
-  color: var(--muted);
+  color: var(--fg-muted);
 }
 
 .mod-workspace-actions {
@@ -366,9 +371,9 @@ body {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
-  background: var(--accent-soft);
-  border: 1px solid #fed7aa;
-  border-radius: 12px;
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-md);
   padding: 8px 12px;
 }
 
@@ -385,8 +390,8 @@ body {
   position: relative;
   flex: 1 1 auto;
   min-height: 220px;
-  background: #0f172a;
-  border-radius: 12px;
+  background: var(--screen-bg);
+  border-radius: var(--radius-md);
   display: grid;
   place-items: center;
   overflow: hidden;
@@ -395,7 +400,7 @@ body {
 
 .mod-screen-stage.is-arrow-mode {
   cursor: crosshair;
-  box-shadow: inset 0 0 0 3px var(--accent);
+  box-shadow: inset 0 0 0 3px var(--warn);
 }
 
 .mod-screen-canvas {
@@ -413,19 +418,19 @@ body {
 }
 
 .mod-screen-empty {
-  color: #cbd5e1;
-  font-size: 14px;
+  color: oklch(0.72 0.012 260);
+  font-size: 13.5px;
 }
 
 .mod-chat-section {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
   display: flex;
   flex-direction: column;
   gap: 8px;
-  height: 230px;
+  height: 220px;
 }
 
 .mod-chat-head {
@@ -437,6 +442,12 @@ body {
   font-size: 13px;
 }
 
+.mod-chat-head strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .mod-quick-replies {
   display: flex;
   flex-wrap: wrap;
@@ -445,17 +456,19 @@ body {
 
 .mod-quick-btn {
   border: 1px solid var(--border);
-  background: var(--bg);
-  border-radius: 999px;
-  padding: 3px 9px;
+  background: var(--surface-subtle);
+  color: var(--fg-secondary);
+  border-radius: var(--radius-pill);
+  padding: 3px 10px;
   font-size: 11.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .mod-quick-btn:hover {
-  border-color: var(--primary);
-  background: var(--primary-soft);
+  border-color: var(--purple);
+  background: var(--purple-soft);
+  color: var(--purple-text);
 }
 
 .mod-chat-messages {
@@ -464,30 +477,30 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
-  padding: 4px;
-  background: #f8fafc;
-  border-radius: 8px;
+  padding: 8px;
+  background: var(--surface-subtle);
+  border-radius: var(--radius-sm);
 }
 
 .mod-chat-bubble {
   max-width: 80%;
-  padding: 6px 10px;
+  padding: 7px 11px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: #ffffff;
+  background: var(--surface);
   font-size: 13px;
 }
 
 .mod-chat-bubble.is-self {
   align-self: flex-end;
-  background: var(--primary-soft);
-  border-color: #bfdbfe;
+  background: var(--purple-soft);
+  border-color: var(--purple-border);
 }
 
 .mod-chat-bubble.is-teacher {
   align-self: flex-end;
-  background: var(--ok-soft);
-  border-color: #bbf7d0;
+  background: var(--success-soft);
+  border-color: var(--success-border);
 }
 
 .mod-chat-bubble.is-student {
@@ -496,7 +509,7 @@ body {
 
 .mod-chat-meta {
   font-size: 11px;
-  color: var(--muted);
+  color: var(--fg-muted);
   margin-bottom: 2px;
 }
 
@@ -519,46 +532,57 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  padding: 7px 13px;
-  border-radius: 999px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
   background: var(--surface);
-  color: var(--text);
+  color: var(--fg);
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
+.btn:hover {
+  background: var(--surface-hover);
+}
+
+.btn-icon {
+  width: 32px;
+  padding: 0;
+}
+
 .btn-sm {
-  padding: 4px 10px;
+  height: 28px;
+  padding: 0 10px;
   font-size: 12px;
 }
 
 .btn-primary {
-  background: var(--primary);
-  border-color: var(--primary);
+  background: var(--purple);
+  border-color: var(--purple);
   color: #ffffff;
 }
 
 .btn-accent {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--warn);
+  border-color: var(--warn);
   color: #ffffff;
 }
 
 .btn-warn {
   background: var(--warn-soft);
-  border-color: #f59e0b;
-  color: #92400e;
+  border-color: var(--warn-border);
+  color: var(--warn-text);
 }
 
 .btn-secondary {
-  background: #f1f5f9;
+  background: var(--surface-subtle);
 }
 
 .mod-revoked-screen {
-  min-height: 100vh;
+  min-height: 100dvh;
   display: grid;
   place-items: center;
   padding: 24px;
@@ -568,25 +592,45 @@ body {
   max-width: 440px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 28px;
+  border-radius: var(--radius-xl);
+  padding: 32px;
   text-align: center;
+  box-shadow: var(--shadow-dialog);
+}
+
+.mod-revoked-logo {
+  display: block;
+  margin: 0 auto 14px;
+  border-radius: 14px;
 }
 
 .mod-revoked-badge {
   display: inline-block;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--danger-soft);
-  color: var(--danger);
+  color: var(--danger-text);
+  border: 1px solid var(--danger-border);
   font-weight: 800;
-  font-size: 12px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
   margin-bottom: 12px;
 }
 
+.mod-revoked-card h1 {
+  margin: 0 0 8px;
+  font-size: 20px;
+}
+
+.mod-revoked-card p {
+  margin: 0 0 8px;
+  color: var(--fg-secondary);
+  font-size: 14px;
+}
+
 .mod-revoked-hint {
-  color: var(--muted);
-  font-size: 13px;
+  color: var(--fg-muted) !important;
+  font-size: 13px !important;
 }
 
 .mod-toast-region {
@@ -600,12 +644,12 @@ body {
 }
 
 .mod-toast {
-  padding: 9px 14px;
-  border-radius: 10px;
-  background: #0f172a;
-  color: #ffffff;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: oklch(0.18 0.015 260);
+  color: #f8fafc;
   font-size: 13px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
+  box-shadow: var(--shadow-pop);
 }
 
 .mod-toast.is-error {
@@ -613,7 +657,7 @@ body {
 }
 
 .mod-toast.is-success {
-  background: var(--ok);
+  background: var(--success);
 }
 
 @media (max-width: 920px) {

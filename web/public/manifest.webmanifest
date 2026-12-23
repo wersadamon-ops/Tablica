@@ -1,0 +1,16 @@
+{
+  "name": "Tablica — Panel nauczyciela",
+  "short_name": "Tablica",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#1D4ED8",
+  "icons": [
+    {
+      "src": "/icon.svg?v=8",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

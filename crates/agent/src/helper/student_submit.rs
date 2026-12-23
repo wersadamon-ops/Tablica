@@ -35,7 +35,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const WM_APP_SUBMIT_OPEN: u32 = 0x8044;
 const WM_APP_SUBMIT_RESET: u32 = 0x8045;
 const WM_SETFONT_MSG: u32 = 0x0030;
-const BS_DEFPUSHBUTTON_STYLE: u32 = 0x0001;
+const BS_OWNERDRAW_STYLE: u32 = 0x000B;
+const WM_DRAWITEM_MSG: u32 = 0x002B;
 const BN_CLICKED_CODE: u32 = 0;
 
 const CTRL_ID_BROWSE: isize = 2101;
@@ -45,6 +46,7 @@ const CTRL_ID_STATUS: isize = 2103;
 type SubmitWorkSender = UnboundedSender<(String, Vec<u8>)>;
 
 static GLOBAL_SUBMIT_STATE: OnceLock<Arc<SubmitSharedState>> = OnceLock::new();
+static SUBMIT_UI_FONT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 struct SubmitSharedState {
     selected_path: Mutex<Option<PathBuf>>,
@@ -215,7 +217,10 @@ fn run_submit_loop(state: Arc<SubmitSharedState>, tid_tx: std::sync::mpsc::Sende
             None,
             None,
         ) {
-            Ok(h) => h,
+            Ok(h) => {
+                crate::helper::ui_theme::apply_modern_window_chrome(h, true);
+                h
+            }
             Err(err) => {
                 warn!(error = %err, "Nie udało się utworzyć okna oddawania pracy");
                 let _ = DeleteObject(HGDIOBJ(white_brush.0));
@@ -261,7 +266,9 @@ fn run_submit_loop(state: Arc<SubmitSharedState>, tid_tx: std::sync::mpsc::Sende
             Default::default(),
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(browse_txt.as_ptr()),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
+                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW_STYLE,
+            ),
             18,
             202,
             148,
@@ -278,7 +285,7 @@ fn run_submit_loop(state: Arc<SubmitSharedState>, tid_tx: std::sync::mpsc::Sende
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(send_txt.as_ptr()),
             windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
-                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_DEFPUSHBUTTON_STYLE,
+                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW_STYLE,
             ),
             cw - 166,
             202,
@@ -308,6 +315,7 @@ fn run_submit_loop(state: Arc<SubmitSharedState>, tid_tx: std::sync::mpsc::Sende
             PCWSTR(font_face.as_ptr()),
         );
         if !font.is_invalid() {
+            SUBMIT_UI_FONT.store(font.0 as isize, std::sync::atomic::Ordering::SeqCst);
             for h in [status, browse_btn, send_btn] {
                 if !h.is_invalid() {
                     let _ = SendMessageW(h, WM_SETFONT_MSG, WPARAM(font.0 as usize), LPARAM(1));
@@ -602,6 +610,32 @@ unsafe extern "system" fn submit_wnd_proc(
         WM_PAINT => {
             paint_submit_window(hwnd);
             LRESULT(0)
+        }
+        WM_DRAWITEM_MSG => {
+            let dis = &*(lparam.0 as *const windows::Win32::UI::Controls::DRAWITEMSTRUCT);
+            let raw_font = SUBMIT_UI_FONT.load(std::sync::atomic::Ordering::SeqCst);
+            let font = windows::Win32::Graphics::Gdi::HFONT(raw_font as *mut _);
+            match dis.CtlID as isize {
+                CTRL_ID_BROWSE => {
+                    crate::helper::ui_theme::draw_fluent_button(
+                        dis,
+                        "Wybierz plik…",
+                        crate::helper::ui_theme::FluentBtnStyle::Secondary,
+                        font,
+                    );
+                    LRESULT(1)
+                }
+                CTRL_ID_SEND => {
+                    crate::helper::ui_theme::draw_fluent_button(
+                        dis,
+                        "Wyślij pracę",
+                        crate::helper::ui_theme::FluentBtnStyle::Primary,
+                        font,
+                    );
+                    LRESULT(1)
+                }
+                _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+            }
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
             let hdc = HDC(wparam.0 as *mut _);

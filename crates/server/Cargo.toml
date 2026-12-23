@@ -37,4 +37,8 @@ tokio-rustls = { workspace = true }
 rcgen = { workspace = true }
 futures-util = { workspace = true }
 image = { workspace = true }
+reqwest = { workspace = true }
 windows = { workspace = true }
+
+[build-dependencies]
+tablica-protocol = { path = "../protocol" }

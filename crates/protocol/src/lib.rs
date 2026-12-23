@@ -3,6 +3,7 @@ pub mod crypto;
 pub mod demo_codec;
 pub mod demo_relay;
 pub mod embedded_config;
+pub mod icon_gen;
 pub mod model;
 pub mod personalization_assets;
 pub mod protocol;

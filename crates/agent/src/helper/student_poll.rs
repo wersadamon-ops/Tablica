@@ -256,7 +256,10 @@ fn run_poll_loop(state: Arc<PollSharedState>, tid_tx: std::sync::mpsc::Sender<u3
             None,
             None,
         ) {
-            Ok(h) => h,
+            Ok(h) => {
+                crate::helper::ui_theme::apply_modern_window_chrome(h, false);
+                h
+            }
             Err(err) => {
                 warn!(error = %err, "Nie udało się utworzyć okna ankiety ucznia");
                 return;
@@ -370,7 +373,7 @@ unsafe fn paint_poll(hwnd: HWND) {
         .unwrap_or((PollPrompt::default(), None, -1));
 
     SetTextColor(hdc, COLORREF(0x00EB_6325)); // #2563EB
-    let mut tag_u16: Vec<u16> = "SZYBKA ANKIETA KLASY".encode_utf16().collect();
+    let mut tag_u16: Vec<u16> = "Szybka ankieta klasy".encode_utf16().collect();
     let mut tag_rc = RECT {
         left: 14,
         top: 10,

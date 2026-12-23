@@ -1,9 +1,30 @@
-import { createElement, Search, Pause, MonitorPlay, ShieldCheck, Timer, BarChart3, ListChecks, Send, FolderDown, RotateCcw, Moon, Eye, Monitor } from 'lucide';
 import type { IconNode } from 'lucide';
-import { state, els } from '../state/store';
-import { openFocusModal } from './focus';
+import {
+  BarChart3,
+  createElement,
+  Download,
+  Eye,
+  FolderDown,
+  LayoutGrid,
+  ListChecks,
+  Monitor,
+  MonitorPlay,
+  Moon,
+  Pause,
+  Power,
+  RotateCcw,
+  Search,
+  Send,
+  ShieldCheck,
+  SlidersHorizontal,
+  Terminal,
+  Timer,
+  UserCheck,
+} from 'lucide';
 import { apiPost, getErrorMessage, showToast } from '../net/http';
+import { els, state } from '../state/store';
 import type { TimerResponse } from '../types/protocol';
+import { openFocusModal } from './focus';
 
 interface PaletteAction {
   id: string;
@@ -112,6 +133,54 @@ function buildActions(): PaletteAction[] {
       run: () => document.getElementById('btn-toggle-theme')?.click(),
     },
     {
+      id: 'checkin',
+      label: 'Poproś o podpis (meldunek uczniów)',
+      hint: 'Meldunek',
+      keywords: 'podpis meldunek imie nazwisko checkin',
+      icon: UserCheck,
+      run: () => els.btnOpenCheckin?.click(),
+    },
+    {
+      id: 'layout',
+      label: 'Przełącz układ ławek pracowni',
+      hint: 'Ławki',
+      keywords: 'uklad lawki mapa sali siatka',
+      icon: LayoutGrid,
+      run: () => els.btnToggleLayoutMode?.click(),
+    },
+    {
+      id: 'pairing',
+      label: 'Dodaj komputer ucznia (instalator)',
+      hint: 'Instalator',
+      keywords: 'dodaj komputer uczen parowanie instalator exe',
+      icon: Download,
+      run: () => els.btnOpenPairing?.click(),
+    },
+    {
+      id: 'it-sidebar',
+      label: 'Polityki sali i narzędzia IT',
+      hint: 'IT',
+      keywords: 'polityki youtube gry acl kursor audio ota it',
+      icon: SlidersHorizontal,
+      run: () => els.btnToggleItSidebar?.click(),
+    },
+    {
+      id: 'scripts-dock',
+      label: 'Skrypty PowerShell i logi',
+      hint: 'Terminal',
+      keywords: 'skrypty powershell makra logi konsola',
+      icon: Terminal,
+      run: () => els.btnToggleDock?.click(),
+    },
+    {
+      id: 'power',
+      label: 'Zasilanie: wyłącz, restart, WoL',
+      hint: 'Zasilanie',
+      keywords: 'wylacz restart wyloguj wol zasilanie',
+      icon: Power,
+      run: () => document.getElementById('btn-quick-power')?.click(),
+    },
+    {
       id: 'end-lesson',
       label: 'Zakończ lekcję (wyczyść sesję i czaty)',
       hint: 'Reset',
@@ -127,7 +196,8 @@ function buildActions(): PaletteAction[] {
       id: `st:${st.id}`,
       label: `Otwórz Focus: ${displayName}`,
       hint: st.online ? 'Online' : 'Offline',
-      keywords: `${st.name} ${st.student_name ?? ''} ${st.id} ${st.hostname} focus podglad`.toLowerCase(),
+      keywords:
+        `${st.name} ${st.student_name ?? ''} ${st.id} ${st.hostname} focus podglad`.toLowerCase(),
       icon: Monitor,
       run: () => openFocusModal(st.id),
     };
@@ -158,8 +228,7 @@ function renderList(query: string): void {
   const all = buildActions();
   currentItems = q
     ? all.filter(
-        (item) =>
-          item.label.toLowerCase().includes(q) || item.keywords.toLowerCase().includes(q),
+        (item) => item.label.toLowerCase().includes(q) || item.keywords.toLowerCase().includes(q),
       )
     : all.slice(0, 12);
 

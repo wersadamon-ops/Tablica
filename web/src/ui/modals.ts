@@ -109,7 +109,7 @@ export function renderMacrosDock(): void {
   }
 
   if (els.macroCategoryTabs) {
-    els.macroCategoryTabs.innerHTML = '';
+    els.macroCategoryTabs.replaceChildren();
     for (const cat of categories) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -126,7 +126,7 @@ export function renderMacrosDock(): void {
   }
 
   if (!els.macrosList) return;
-  els.macrosList.innerHTML = '';
+  els.macrosList.replaceChildren();
   const visible =
     state.macroCategory === 'Wszystkie'
       ? macros
@@ -290,8 +290,7 @@ export async function deleteMacro(macro: MacroPreset): Promise<void> {
 
 export function toggleMobileDock(forceOpen?: boolean): void {
   if (!els.macrosDock) return;
-  const next =
-    forceOpen !== undefined ? forceOpen : !els.macrosDock.classList.contains('is-open');
+  const next = forceOpen !== undefined ? forceOpen : !els.macrosDock.classList.contains('is-open');
   els.macrosDock.classList.toggle('is-open', next);
   if (els.dockBackdrop) els.dockBackdrop.hidden = !next;
   els.btnToggleDock?.setAttribute('aria-expanded', next ? 'true' : 'false');
@@ -311,9 +310,7 @@ export function updateTargetSummaries(): void {
   if (els.wolStatusText) {
     const stations = state.snapshot.stations;
     const wolTargets =
-      state.selectedIds.size > 0
-        ? stations.filter((s) => state.selectedIds.has(s.id))
-        : stations;
+      state.selectedIds.size > 0 ? stations.filter((s) => state.selectedIds.has(s.id)) : stations;
     const macCount = wolTargets.filter((s) => Boolean(s.mac_addr && s.mac_addr.trim())).length;
     els.wolStatusText.textContent =
       macCount > 0
@@ -326,7 +323,7 @@ export function updateTargetSummaries(): void {
 export function renderQuickApps(): void {
   const apps = state.snapshot.quick_apps;
   if (!els.quickAppsGrid) return;
-  els.quickAppsGrid.innerHTML = '';
+  els.quickAppsGrid.replaceChildren();
   for (const app of apps) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -411,7 +408,7 @@ function getFileExtension(name: string): string {
 export function closeCollectedFilePreview(): void {
   state.collectPreviewState = null;
   if (els.collectPreviewPane) els.collectPreviewPane.hidden = true;
-  if (els.collectPreviewBody) els.collectPreviewBody.innerHTML = '';
+  if (els.collectPreviewBody) els.collectPreviewBody.replaceChildren();
 }
 
 function renderCollectedPreviewCurrent(): void {
@@ -445,7 +442,7 @@ function renderCollectedPreviewCurrent(): void {
   }
 
   const ext = getFileExtension(fileName);
-  body.innerHTML = '';
+  body.replaceChildren();
 
   if (PREVIEW_IMAGE_EXTS.has(ext)) {
     const img = document.createElement('img');
@@ -528,7 +525,7 @@ export function renderCollectedBatches(): void {
   const container = els.collectedBatchesList;
   if (!container) return;
   const batches = state.snapshot.collected_batches;
-  container.innerHTML = '';
+  container.replaceChildren();
 
   if (batches.length === 0) {
     closeCollectedFilePreview();
@@ -647,7 +644,7 @@ export function isAgentVersionOutdated(agentVer: string, serverVer: string): boo
 export function renderOtaTable(): void {
   const tbody = els.otaStatusTbody;
   if (!tbody) return;
-  tbody.innerHTML = '';
+  tbody.replaceChildren();
   const stations = state.snapshot.stations;
   if (stations.length === 0) {
     const tr = document.createElement('tr');
@@ -686,8 +683,7 @@ export async function downloadStudentAgent(
   mode: PairingDownloadMode | string = 'both',
   triggerBtn: HTMLButtonElement | null = null,
 ): Promise<void> {
-  const safeMode: PairingDownloadMode =
-    mode === 'lan' || mode === 'tailscale' ? mode : 'both';
+  const safeMode: PairingDownloadMode = mode === 'lan' || mode === 'tailscale' ? mode : 'both';
   const baseUrl = state.pairingData?.download_agent_url || '/api/pairing/download-agent';
   const url = `${baseUrl}?mode=${encodeURIComponent(safeMode)}`;
 
@@ -767,7 +763,7 @@ export async function openPairingModal(): Promise<void> {
 
     const renderIps = (container: HTMLElement | null, ips: string[]): void => {
       if (!container) return;
-      container.innerHTML = '';
+      container.replaceChildren();
       if (!Array.isArray(ips) || ips.length === 0) {
         const span = document.createElement('span');
         span.className = 'muted-text';

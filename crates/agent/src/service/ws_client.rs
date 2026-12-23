@@ -173,6 +173,7 @@ pub async fn run_ws_client_loop(
 
     let mut helper_state = HelperSessionSnapshot::default();
     let mut backoff_secs = 1u64;
+    let mut reconnect_attempt = 0u64;
     let mut last_working_url: Option<String> = None;
     let mut last_lock_state: Option<(bool, String)> = None;
     let mut last_stream_state: Option<(StreamMode, u32, u8, u64)> = None;
@@ -373,9 +374,11 @@ pub async fn run_ws_client_loop(
             break;
         }
 
-        let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(backoff_secs);
+        reconnect_attempt = reconnect_attempt.wrapping_add(1);
+        let retry_delay = reconnect_delay_with_jitter(backoff_secs, reconnect_attempt);
+        let deadline = tokio::time::Instant::now() + retry_delay;
         info!(
-            delay_secs = backoff_secs,
+            delay_ms = retry_delay.as_millis() as u64,
             "Ponowna próba połączenia z serwerem..."
         );
         loop {
@@ -423,6 +426,24 @@ pub async fn run_ws_client_loop(
             _ => 5,
         };
     }
+}
+
+fn reconnect_delay_with_jitter(base_secs: u64, attempt_seed: u64) -> std::time::Duration {
+    let base_ms = base_secs.saturating_mul(1000);
+    let max_jitter_ms = base_secs.saturating_mul(350).min(1500);
+    if max_jitter_ms == 0 {
+        return std::time::Duration::from_millis(base_ms);
+    }
+    let now_nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    let mut z = now_nanos ^ ((std::process::id() as u64).rotate_left(17)) ^ attempt_seed;
+    z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+    let mixed = z ^ (z >> 31);
+    let jitter_ms = mixed % (max_jitter_ms + 1);
+    std::time::Duration::from_millis(base_ms.saturating_add(jitter_ms))
 }
 
 fn prioritize_last_url(urls: &mut Vec<String>, last_url: Option<&str>) {
@@ -562,6 +583,7 @@ async fn run_agent_video_loop(
     mut video_shutdown_rx: watch::Receiver<bool>,
 ) {
     let mut backoff_secs = 1u64;
+    let mut video_reconnect_attempt = 0u64;
 
     loop {
         if *video_shutdown_rx.borrow() {
@@ -597,24 +619,29 @@ async fn run_agent_video_loop(
                 if started.elapsed() >= std::time::Duration::from_secs(10) {
                     backoff_secs = 1;
                 }
+                video_reconnect_attempt = video_reconnect_attempt.wrapping_add(1);
+                let retry_delay = reconnect_delay_with_jitter(
+                    backoff_secs,
+                    video_reconnect_attempt.wrapping_add(0x517c_c1b7_2722_0a95),
+                );
                 warn!(
                     url = %video_url,
                     error = %err,
-                    retry_secs = backoff_secs,
+                    retry_ms = retry_delay.as_millis() as u64,
                     "Połączenie /ws/agent/video rozłączone/odrzucone — automatyczny fallback na /ws/agent"
                 );
-            }
-        }
-
-        tokio::select! {
-            _ = tokio::time::sleep(std::time::Duration::from_secs(backoff_secs)) => {}
-            _ = video_shutdown_rx.changed() => {
-                if *video_shutdown_rx.borrow() {
-                    break;
+                tokio::select! {
+                    _ = tokio::time::sleep(retry_delay) => {}
+                    _ = video_shutdown_rx.changed() => {
+                        if *video_shutdown_rx.borrow() {
+                            break;
+                        }
+                    }
                 }
+                backoff_secs = (backoff_secs.saturating_mul(2)).min(15);
+                continue;
             }
         }
-        backoff_secs = (backoff_secs.saturating_mul(2)).min(15);
     }
 }
 
@@ -2597,5 +2624,36 @@ mod tests {
             "ws://127.0.0.1:4500/ws/agent/video?v=4"
         );
         assert!(build_agent_video_ws_url("https://10.0.0.1:4500/ws/agent").is_err());
+    }
+
+    #[test]
+    fn reconnect_delay_with_jitter_stays_within_bounds() {
+        for base_secs in [0u64, 1, 2, 5, 15] {
+            let base_ms = base_secs * 1000;
+            let max_jitter_ms = (base_secs * 350).min(1500);
+            for seed in 0..8u64 {
+                let delay = reconnect_delay_with_jitter(base_secs, seed);
+                let ms = delay.as_millis() as u64;
+                assert!(ms >= base_ms, "base={base_secs} seed={seed} ms={ms}");
+                assert!(
+                    ms <= base_ms + max_jitter_ms,
+                    "base={base_secs} seed={seed} ms={ms} max={}",
+                    base_ms + max_jitter_ms
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn reconnect_delay_with_jitter_spreads_across_seeds() {
+        let mut unique = std::collections::HashSet::new();
+        for seed in 0..16u64 {
+            unique.insert(reconnect_delay_with_jitter(2, seed).as_millis());
+        }
+        assert!(
+            unique.len() >= 2,
+            "expected jitter to vary across seeds, got {:?}",
+            unique
+        );
     }
 }

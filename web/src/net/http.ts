@@ -1,5 +1,6 @@
 import { els, state } from '../state/store';
 import type { MacroPreset, QuickApp, StationSummary } from '../types/protocol';
+import { type AppIconName, createIcon } from '../ui/icons';
 
 export type ToastVariant = 'info' | 'success' | 'error';
 
@@ -77,144 +78,22 @@ export function escapePsSingle(str: string): string {
   return str.replace(/'/g, "''");
 }
 
-export const SVG_NS = 'http://www.w3.org/2000/svg';
-
-type SvgShapeAttrs = Record<string, string | number>;
-type SvgShapeTuple = readonly [tag: string, attrs: SvgShapeAttrs];
-
-export const SVG_SHAPES = {
-  monitor: [
-    ['rect', { x: 2, y: 3, width: 20, height: 14, rx: 2 }],
-    ['line', { x1: 8, y1: 21, x2: 16, y2: 21 }],
-    ['line', { x1: 12, y1: 17, x2: 12, y2: 21 }],
-  ],
-  maximize: [
-    ['polyline', { points: '15 3 21 3 21 9' }],
-    ['polyline', { points: '9 21 3 21 3 15' }],
-    ['line', { x1: 21, y1: 3, x2: 14, y2: 10 }],
-    ['line', { x1: 3, y1: 21, x2: 10, y2: 14 }],
-  ],
-  terminal: [
-    ['polyline', { points: '4 17 10 11 4 5' }],
-    ['line', { x1: 12, y1: 19, x2: 20, y2: 19 }],
-  ],
-  lock: [
-    ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
-    ['path', { d: 'M8 11V7a4 4 0 0 1 8 0v4' }],
-  ],
-  unlock: [
-    ['rect', { x: 4, y: 11, width: 16, height: 10, rx: 2 }],
-    ['path', { d: 'M8 11V7a4 4 0 0 1 7.6-1.7' }],
-  ],
-  play: [['polygon', { points: '6 4 20 12 6 20 6 4' }]],
-  youtube: [
-    ['rect', { x: 2.5, y: 5, width: 19, height: 14, rx: 3.5 }],
-    ['polygon', { points: '10 9 15.5 12 10 15 10 9' }],
-  ],
-  trash: [
-    ['polyline', { points: '3 6 5 6 21 6' }],
-    ['path', { d: 'M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6' }],
-    ['path', { d: 'M10 11v6' }],
-    ['path', { d: 'M14 11v6' }],
-    ['path', { d: 'M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2' }],
-  ],
-  zap: [['polygon', { points: '13 2 4 14 11 14 10 22 20 10 13 10 13 2' }]],
-  shield: [['path', { d: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z' }]],
-  globe: [
-    ['circle', { cx: 12, cy: 12, r: 9 }],
-    ['line', { x1: 3, y1: 12, x2: 21, y2: 12 }],
-    ['path', { d: 'M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z' }],
-  ],
-  volumeX: [
-    ['polygon', { points: '11 5 6 9 2 9 2 15 6 15 11 19 11 5' }],
-    ['line', { x1: 22, y1: 9, x2: 16, y2: 15 }],
-    ['line', { x1: 16, y1: 9, x2: 22, y2: 15 }],
-  ],
-  package: [
-    [
-      'path',
-      {
-        d: 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z',
-      },
-    ],
-    ['polyline', { points: '3.27 6.96 12 12.01 20.73 6.96' }],
-    ['line', { x1: 12, y1: 22.08, x2: 12, y2: 12 }],
-  ],
-  folder: [
-    ['path', { d: 'M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z' }],
-  ],
-  fileText: [
-    ['path', { d: 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z' }],
-    ['polyline', { points: '14 2 14 8 20 8' }],
-    ['line', { x1: 8, y1: 13, x2: 16, y2: 13 }],
-    ['line', { x1: 8, y1: 17, x2: 13, y2: 17 }],
-  ],
-  code: [
-    ['polyline', { points: '16 18 22 12 16 6' }],
-    ['polyline', { points: '8 6 2 12 8 18' }],
-  ],
-  grid: [
-    ['rect', { x: 3, y: 3, width: 7, height: 7, rx: 1 }],
-    ['rect', { x: 14, y: 3, width: 7, height: 7, rx: 1 }],
-    ['rect', { x: 3, y: 14, width: 7, height: 7, rx: 1 }],
-    ['rect', { x: 14, y: 14, width: 7, height: 7, rx: 1 }],
-  ],
-  alertTriangle: [
-    ['path', { d: 'M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z' }],
-    ['line', { x1: 12, y1: 9, x2: 12, y2: 13 }],
-    ['line', { x1: 12, y1: 17, x2: 12.01, y2: 17 }],
-  ],
-  headphones: [
-    ['path', { d: 'M3 18v-6a9 9 0 0 1 18 0v6' }],
-    ['path', { d: 'M21 19a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3z' }],
-    ['path', { d: 'M3 19a2 2 0 0 0 2 2h1a2 2 0 0 0 2-2v-3a2 2 0 0 0-2-2H3z' }],
-  ],
-  send: [
-    ['path', { d: 'M22 2 11 13' }],
-    ['path', { d: 'm22 2-7 20-4-9-9-4Z' }],
-  ],
-  moreHorizontal: [
-    ['circle', { cx: 12, cy: 12, r: 1.4, fill: 'currentColor' }],
-    ['circle', { cx: 19, cy: 12, r: 1.4, fill: 'currentColor' }],
-    ['circle', { cx: 5, cy: 12, r: 1.4, fill: 'currentColor' }],
-  ],
-  power: [
-    ['path', { d: 'M18.36 6.64a9 9 0 1 1-12.73 0' }],
-    ['line', { x1: 12, y1: 2, x2: 12, y2: 12 }],
-  ],
-} as const satisfies Record<string, readonly SvgShapeTuple[]>;
-
-export type SvgIconName = keyof typeof SVG_SHAPES;
+export type SvgIconName = AppIconName;
 
 export function createSvgIcon(name: SvgIconName, size = 16, className = ''): SVGSVGElement {
-  const svg = document.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 24 24');
-  svg.setAttribute('width', String(size));
-  svg.setAttribute('height', String(size));
-  svg.setAttribute('fill', 'none');
-  svg.setAttribute('stroke', 'currentColor');
-  svg.setAttribute('stroke-width', '1.8');
-  svg.setAttribute('stroke-linecap', 'round');
-  svg.setAttribute('stroke-linejoin', 'round');
-  svg.setAttribute('aria-hidden', 'true');
-  if (className) svg.setAttribute('class', className);
-
-  const shapes = SVG_SHAPES[name];
-  for (const [tag, attrs] of shapes) {
-    const el = document.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      el.setAttribute(k, String(v));
-    }
-    svg.appendChild(el);
-  }
-  return svg;
+  return createIcon(name, size, className);
 }
 
 export function resolveMacroIconName(macro: MacroPreset): SvgIconName {
   const id = macro.id.toLowerCase();
   const cat = macro.category.toLowerCase();
   if (id.includes('ram') || cat.includes('diagnostyka')) return 'monitor';
-  if (id.includes('browser') || id.includes('host') || cat.includes('sieć') || cat.includes('siec')) {
+  if (
+    id.includes('browser') ||
+    id.includes('host') ||
+    cat.includes('sieć') ||
+    cat.includes('siec')
+  ) {
     return 'globe';
   }
   if (id.includes('block') || id.includes('game')) return 'shield';
@@ -320,7 +199,10 @@ function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null;
 }
 
-export async function apiFetch<TResponse>(url: string, options: RequestInit = {}): Promise<TResponse> {
+export async function apiFetch<TResponse>(
+  url: string,
+  options: RequestInit = {},
+): Promise<TResponse> {
   const baseHeaders: Record<string, string> = {};
   if (options.body) {
     baseHeaders['Content-Type'] = 'application/json';

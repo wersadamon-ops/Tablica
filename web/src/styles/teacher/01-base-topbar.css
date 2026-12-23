@@ -1,0 +1,356 @@
+/* ============================================================================
+ * Tablica v7.0 — Teacher Cockpit Stylesheet (Linear × Apple Classroom)
+ * Clean, zero-!important-spam CSS driven by OKLCH tokens from tokens.css.
+ * ============================================================================ */
+
+body {
+  background-image:
+    radial-gradient(
+      ellipse 70% 42% at 18% -10%,
+      color-mix(in oklab, var(--accent) 14%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 55% 38% at 88% -8%,
+      color-mix(in oklab, #06b6d4 11%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(circle, var(--dot-grid) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 22px 22px;
+  background-attachment: fixed;
+}
+
+/* ============================================================================
+ * Buttons & Form Controls
+ * ============================================================================ */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
+.btn-pill {
+  border-radius: var(--radius-pill);
+}
+
+.btn-block {
+  width: 100%;
+}
+
+.btn-lg {
+  height: 42px;
+  padding: 0 18px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.btn-sm {
+  height: 30px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+.btn-xs {
+  height: 26px;
+  padding: 0 9px;
+  font-size: 12px;
+}
+
+.btn-icon {
+  width: 34px;
+  padding: 0;
+}
+
+.btn-icon.btn-sm {
+  width: 30px;
+}
+
+.btn-icon.btn-lg {
+  width: 42px;
+}
+
+.btn-primary {
+  background: var(--brand-grad);
+  border-color: color-mix(in oklab, var(--accent) 85%, #1e3a8a);
+  color: #ffffff;
+  box-shadow: var(--accent-glow), inset 0 1px 0 oklch(1 0 0 / 0.25);
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--brand-grad);
+  filter: brightness(1.06);
+  transform: translateY(-1px);
+}
+
+.btn-secondary {
+  background: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--fg);
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--surface-hover);
+  border-color: var(--border-strong);
+}
+
+.btn-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: var(--fg-secondary);
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  color: var(--fg);
+}
+
+.btn-success {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success-text);
+}
+
+.btn-success:hover:not(:disabled) {
+  background: var(--success);
+  border-color: var(--success);
+  color: #ffffff;
+}
+
+.btn-warn {
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+  color: var(--warn-text);
+}
+
+.btn-warn:hover:not(:disabled) {
+  background: var(--warn);
+  border-color: var(--warn);
+  color: #ffffff;
+}
+
+.btn-danger {
+  background: var(--danger-soft);
+  border-color: var(--danger-border);
+  color: var(--danger-text);
+}
+
+.btn-danger:hover:not(:disabled) {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #ffffff;
+}
+
+.btn-dock {
+  background: oklch(1 0 0 / 0.12);
+  border-color: oklch(1 0 0 / 0.16);
+  color: #f8fafc;
+}
+
+.btn-dock:hover:not(:disabled) {
+  background: oklch(1 0 0 / 0.22);
+  border-color: oklch(1 0 0 / 0.28);
+}
+
+.btn-dock-ghost {
+  background: transparent;
+  border-color: transparent;
+  color: oklch(0.85 0.01 260);
+}
+
+.btn-dock-ghost:hover:not(:disabled) {
+  background: oklch(1 0 0 / 0.14);
+  color: #ffffff;
+}
+
+/* Eye toggle helper */
+[aria-pressed="true"] .icon-eye-open,
+[aria-pressed="false"] .icon-eye-closed {
+  display: none;
+}
+
+#btn-toggle-live-preview[aria-pressed="true"] .icon-eye-open {
+  display: inline-flex;
+}
+
+#btn-toggle-live-preview[aria-pressed="true"] .icon-eye-closed {
+  display: none;
+}
+
+#btn-toggle-live-preview[aria-pressed="false"] .icon-eye-open {
+  display: none;
+}
+
+#btn-toggle-live-preview[aria-pressed="false"] .icon-eye-closed {
+  display: inline-flex;
+}
+
+input[type="text"],
+input[type="password"],
+input[type="search"],
+input[type="number"],
+select,
+textarea {
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--fg);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 11px;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+input[type="text"]:focus,
+input[type="password"]:focus,
+input[type="search"]:focus,
+input[type="number"]:focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--accent) 18%, transparent);
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--accent);
+}
+
+textarea {
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.mono-text,
+.mono-textarea {
+  font-family: var(--font-mono);
+}
+
+.muted-text {
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+
+.flex-1 {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+/* ============================================================================
+ * Boot & Auth Screen
+ * ============================================================================ */
+.boot-screen,
+.auth-view {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+}
+
+.boot-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  color: var(--fg-muted);
+  font-size: 14px;
+  font-weight: 500;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  padding: 34px;
+  border-radius: var(--radius-xl);
+  background: color-mix(in oklab, var(--surface) 92%, transparent);
+  backdrop-filter: blur(20px) saturate(150%);
+  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-dialog), inset 0 1px 0 var(--inner-highlight);
+}
+
+.auth-header {
+  display: flex;
+  align-items: center;
+  gap: 15px;
+  margin-bottom: 24px;
+}
+
+.auth-logo-wrap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16px;
+  flex-shrink: 0;
+  box-shadow: 0 10px 28px -8px color-mix(in oklab, #2563eb 55%, transparent);
+}
+
+.auth-logo {
+  border-radius: 15px;
+  flex-shrink: 0;
+  display: block;
+}
+
+.auth-header h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.auth-subtitle {
+  margin: 2px 0 0;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+
+.auth-form {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.password-input-row {
+  display: flex;
+  gap: 8px;
+}
+
+.password-input-row input {
+  flex: 1 1 auto;
+}
+
+.form-error {
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--danger-soft);
+  border: 1px solid var(--danger-border);
+  color: var(--danger-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+

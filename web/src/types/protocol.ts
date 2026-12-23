@@ -23,12 +23,7 @@ export type FileDestination = 'desktop' | { custom: string };
 export type PowerKind = 'shutdown' | 'restart' | 'logoff';
 
 export type UpdateStage =
-  | 'downloading'
-  | 'verifying'
-  | 'applying'
-  | 'restarting'
-  | 'completed'
-  | 'failed';
+  'downloading' | 'verifying' | 'applying' | 'restarting' | 'completed' | 'failed';
 
 export type MouseBtn = 'left' | 'right' | 'middle';
 

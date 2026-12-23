@@ -3,19 +3,31 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="color-scheme" content="light" />
-    <title>Wizualne Pogotowie — Panel Ucznia</title>
-    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#f4f6fa" />
+    <script>
+      try {
+        var _t = localStorage.getItem('tablica_theme');
+        var _m = document.querySelector('meta[name="color-scheme"]');
+        var _sd = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+        var _d = _t === 'dark' || (!_t && _sd);
+        if (_m) _m.content = _t === 'dark' || _t === 'light' ? _t : 'light dark';
+        if (_t === 'dark' || _t === 'light') document.documentElement.setAttribute('data-theme', _t);
+        if (_d) document.documentElement.classList.add('dark');
+      } catch (e) {}
+    </script>
+    <title>Tablica — Wizualne Pogotowie (Pomocnik ucznia)</title>
+    <link rel="icon" type="image/svg+xml" href="/icon-student.svg?v=8" />
     <script type="module" src="/src/uczen/main.ts"></script>
   </head>
   <body>
     <div class="aid-shell">
       <header class="aid-header">
         <div class="aid-brand">
-          <img src="/icon.svg" width="36" height="36" alt="" />
+          <img src="/icon-student.svg?v=8" width="44" height="44" alt="" class="aid-logo" />
           <div>
-            <h1>Wizualne Pogotowie</h1>
-            <p class="aid-subtitle">Kliknij problem, a pokażemy co nacisnąć i wskażemy miejsce na ekranie.</p>
+            <h1>Pomocnik ucznia</h1>
+            <p class="aid-subtitle">Kliknij problem, a pokażemy, co nacisnąć na klawiaturze.</p>
           </div>
         </div>
 
@@ -29,6 +41,15 @@
           >
             <span class="aid-dot" aria-hidden="true"></span>
             <span id="aid-assistant-status">Sprawdzanie Asystenta...</span>
+          </button>
+          <button
+            type="button"
+            id="btn-aid-theme"
+            class="aid-icon-btn"
+            aria-label="Przełącz motyw jasny / ciemny"
+            title="Przełącz motyw jasny / ciemny"
+          >
+            <span id="aid-theme-icon" class="ico" data-lucide-icon="moon" data-lucide-size="16" aria-hidden="true"></span>
           </button>
         </div>
       </header>
@@ -50,14 +71,16 @@
       </main>
     </div>
 
-    <dialog id="aid-dialog" class="aid-dialog" aria-labelledby="aid-dialog-title">
+    <dialog id="aid-dialog" class="aid-dialog" closedby="any" aria-labelledby="aid-dialog-title">
       <div class="aid-dialog-card">
         <div class="aid-dialog-head">
           <div>
             <span id="aid-dialog-badge" class="aid-dialog-badge">Wskazówka</span>
             <h2 id="aid-dialog-title">Instrukcja</h2>
           </div>
-          <button type="button" id="btn-aid-close" class="aid-close-btn" aria-label="Zamknij okno">×</button>
+          <button type="button" id="btn-aid-close" class="aid-close-btn" aria-label="Zamknij okno">
+            <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
+          </button>
         </div>
 
         <p id="aid-dialog-instruction" class="aid-dialog-instruction"></p>
@@ -68,10 +91,11 @@
 
         <div class="aid-dialog-actions">
           <button type="button" id="btn-aid-solved" class="aid-btn aid-btn-success">
-            Udało się!
+            <span class="ico" data-lucide-icon="check" data-lucide-size="16" aria-hidden="true"></span>
+            <span>Udało się!</span>
           </button>
           <button type="button" id="btn-aid-expert" class="aid-btn aid-btn-expert" disabled>
-            Dalej nie działa – wołam Eksperta (6 s)
+            Dalej nie działa — wołam Eksperta (6 s)
           </button>
         </div>
       </div>

@@ -234,7 +234,10 @@ export function updatePersonalizationToggleUI(): void {
   } else {
     btn.title =
       'Personalizacja ODBLOKOWANA dla uczniów — kliknij, aby wymusić tryb jasny, granatową tapetę i czarny kursor (rozmiar 5)';
-    btn.setAttribute('aria-label', 'Wymuś tryb jasny, granatową tapetę i czarny kursor (rozmiar 5)');
+    btn.setAttribute(
+      'aria-label',
+      'Wymuś tryb jasny, granatową tapetę i czarny kursor (rozmiar 5)',
+    );
   }
 }
 
@@ -665,7 +668,7 @@ export async function setExamMode(
 
 export async function triggerUserThemeAndWallpaperRefresh(stationIds: string[]): Promise<void> {
   const refreshScript = [
-    "$sig = '[DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, string pvParam, uint fWinIni); [DllImport(\"user32.dll\", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);';",
+    '$sig = \'[DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern bool SystemParametersInfoW(uint uiAction, uint uiParam, string pvParam, uint fWinIni); [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern IntPtr SendMessageTimeoutW(IntPtr hWnd, uint Msg, UIntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out UIntPtr lpdwResult);\';',
     'Add-Type -MemberDefinition $sig -Name Win32ThemeRefresh -Namespace TablicaUi -ErrorAction SilentlyContinue;',
     "$wp = 'C:\\ProgramData\\TablicaLabAgent\\wallpaper-navy.bmp';",
     'if (Test-Path $wp) { [void][TablicaUi.Win32ThemeRefresh]::SystemParametersInfoW(20, 0, $wp, 3) };',
@@ -701,7 +704,9 @@ export async function setHandRaised(
     const sentCount = Number(res.sent_count || 0);
     if (sentCount > 0) {
       showToast(
-        raised ? `Podniesiono rękę (${sentCount} stacji).` : `Opuszczono rękę (${sentCount} stacji).`,
+        raised
+          ? `Podniesiono rękę (${sentCount} stacji).`
+          : `Opuszczono rękę (${sentCount} stacji).`,
         'success',
       );
     }

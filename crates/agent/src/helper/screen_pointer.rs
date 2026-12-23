@@ -634,10 +634,10 @@ unsafe fn draw_single_arrow(hdc: HDC, arrow: &ScreenArrow, cw: i32, ch: i32) {
         let by = (fy - box_h - 8).clamp(10, (ch - box_h - 10).max(10));
 
         let box_pen = CreatePen(PS_SOLID, 2, color);
-        let box_brush = CreateSolidBrush(COLORREF(0x0027_1811)); // ciemny granat/grafit #111827
+        let box_brush = CreateSolidBrush(crate::helper::ui_theme::TEXT_PRIMARY);
         let op = SelectObject(hdc, HGDIOBJ(box_pen.0));
         let ob = SelectObject(hdc, HGDIOBJ(box_brush.0));
-        let _ = RoundRect(hdc, bx, by, bx + box_w, by + box_h, 12, 12);
+        let _ = RoundRect(hdc, bx, by, bx + box_w, by + box_h, 14, 14);
         SelectObject(hdc, op);
         SelectObject(hdc, ob);
         let _ = DeleteObject(HGDIOBJ(box_pen.0));

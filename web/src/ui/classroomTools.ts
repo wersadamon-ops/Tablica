@@ -14,7 +14,7 @@ import type {
   TimerResponse,
 } from '../types/protocol';
 import { openFocusModal } from './focus';
-import { renderStationsGrid, updateSelectionUI } from './grid';
+import { renderClassPulseBar, renderStationsGrid, updateSelectionUI } from './grid';
 
 const POLL_PRESETS: Record<
   Exclude<PollPresetKind, 'custom'>,
@@ -104,6 +104,7 @@ export function updateTimerUI(): void {
   if (els.btnTimerStart) {
     els.btnTimerStart.textContent = active ? 'Restartuj' : 'Start';
   }
+  renderClassPulseBar();
 }
 
 export function ensureTimerTickRunning(): void {
@@ -227,7 +228,7 @@ export function renderPollResults(): void {
     if (list) list.push(stationId);
   }
 
-  els.pollResultsBars.innerHTML = '';
+  els.pollResultsBars.replaceChildren();
   for (let idx = 0; idx < poll.options.length; idx++) {
     const opt = poll.options[idx];
     if (!opt) continue;
@@ -417,7 +418,7 @@ export function renderCheckinStatusList(): void {
   const stations = [...state.snapshot.stations].sort((a, b) =>
     (a.name || a.id).localeCompare(b.name || b.id, 'pl'),
   );
-  list.innerHTML = '';
+  list.replaceChildren();
 
   if (stations.length === 0) {
     const empty = document.createElement('p');

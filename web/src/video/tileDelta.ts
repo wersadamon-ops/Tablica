@@ -39,12 +39,7 @@ export async function applyTdt1TileBatch(
   if (payload.byteLength < 16) {
     return { rendered: false, isKeyframe: false };
   }
-  if (
-    payload[0] !== 0x54 ||
-    payload[1] !== 0x44 ||
-    payload[2] !== 0x54 ||
-    payload[3] !== 0x31
-  ) {
+  if (payload[0] !== 0x54 || payload[1] !== 0x44 || payload[2] !== 0x54 || payload[3] !== 0x31) {
     return { rendered: false, isKeyframe: false };
   }
 

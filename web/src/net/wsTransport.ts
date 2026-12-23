@@ -143,7 +143,10 @@ export function connectVideoWebSocket(): void {
     void verifySessionOnWsDrop().then((stillAuthenticated) => {
       if (!stillAuthenticated || !state.authenticated || state.videoWs) return;
       const delay = state.videoWsReconnectDelayMs;
-      state.videoWsReconnectDelayMs = Math.min(10000, Math.round(state.videoWsReconnectDelayMs * 1.6));
+      state.videoWsReconnectDelayMs = Math.min(
+        10000,
+        Math.round(state.videoWsReconnectDelayMs * 1.6),
+      );
       state.videoWsReconnectTimer = window.setTimeout(() => {
         state.videoWsReconnectTimer = null;
         connectVideoWebSocket();

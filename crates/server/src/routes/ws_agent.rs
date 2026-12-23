@@ -360,6 +360,14 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 }
             }
 
+            if super::ota::should_auto_ota_agent(&agent_version, env!("CARGO_PKG_VERSION")) {
+                tokio::spawn(super::ota::maybe_auto_ota_station(
+                    state.clone(),
+                    assigned_id.clone(),
+                    agent_version.clone(),
+                ));
+            }
+
             let rebalance_cmds = guard.maybe_rebalance_grid_streams(Some(&assigned_id));
             let send_stream =
                 if guard.active_teacher_video > 0 || guard.is_watched_by_moderator(&assigned_id) {

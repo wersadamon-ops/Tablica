@@ -6,7 +6,13 @@ import {
   showToast,
 } from '../net/http';
 import { sendWs } from '../net/wsTransport';
-import { els, state, type StationCardRefs } from '../state/store';
+import {
+  els,
+  type GridDensity,
+  type GridSortMode,
+  type StationCardRefs,
+  state,
+} from '../state/store';
 import type {
   DispatchCountResponse,
   SetModeratorResponse,
@@ -30,7 +36,10 @@ import {
   updateFileLockToggleUI,
   updatePersonalizationToggleUI,
 } from './policies';
+import { playUiSound } from './soundFx';
 import { disableVoiceForStation, updateVoiceToggleUI } from './voiceSteps';
+
+let lastTimerDoneEndsAtMs = 0;
 
 interface GridHooks {
   onUpdateTargetSummaries?: () => void;
@@ -68,7 +77,7 @@ export function toggleHandsQueuePopover(forceOpen?: boolean): void {
 function renderHandsQueuePopover(raisedStations: StationSummary[]): void {
   const list = els.handsQueueList;
   if (!list) return;
-  list.innerHTML = '';
+  list.replaceChildren();
 
   if (raisedStations.length === 0) {
     closeHandsQueuePopover();
@@ -140,6 +149,195 @@ function renderHandsQueuePopover(raisedStations: StationSummary[]): void {
   }
 }
 
+function formatPulseHandsLabel(count: number): string {
+  if (count === 1) return '1 prośba o pomoc';
+  if (count >= 2 && count <= 4) return `${count} prośby o pomoc`;
+  return `${count} próśb o pomoc`;
+}
+
+function formatPulseOfftaskLabel(count: number): string {
+  if (count === 1) return '1 rozproszone';
+  if (count >= 2 && count <= 4) return `${count} rozproszone`;
+  return `${count} rozproszonych`;
+}
+
+export function matchOfftaskKeyword(
+  activeWindow: string | null | undefined,
+  keywords: string[] = state.offtaskKeywords,
+): string | null {
+  if (!activeWindow || keywords.length === 0) return null;
+  const hay = activeWindow.trim().toLowerCase();
+  if (!hay || hay === 'program manager' || hay === 'pulpit') return null;
+  for (const raw of keywords) {
+    const kw = raw.trim().toLowerCase();
+    if (kw && hay.includes(kw)) {
+      return raw.trim();
+    }
+  }
+  return null;
+}
+
+export function applyOfftaskRadarUI(): void {
+  const btn = els.btnOfftaskRadar;
+  if (!btn) return;
+  const on = state.offtaskRadarEnabled;
+  btn.classList.toggle('is-active', on);
+  btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+}
+
+function formatPulseTimerMmSs(totalSecs: number): string {
+  const clamped = Math.max(0, Math.floor(totalSecs));
+  const mins = Math.floor(clamped / 60);
+  const secs = clamped % 60;
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+export function renderClassPulseBar(): void {
+  const bar = els.classPulseBar;
+  if (!bar) return;
+
+  const stations = state.snapshot.stations;
+  const onlineStations = stations.filter((s) => s.online);
+  const onlineCount = onlineStations.length;
+
+  // Timer chip
+  const timer = state.snapshot.lesson_timer ?? null;
+  const hasTimer = Boolean(timer && timer.active);
+  if (els.pulseTimerBtn && els.pulseTimerText) {
+    els.pulseTimerBtn.hidden = !hasTimer;
+    if (hasTimer && timer) {
+      const rem = timer.paused
+        ? Math.max(0, Math.floor(timer.remaining_secs))
+        : timer.ends_at_ms > 0
+          ? Math.max(0, Math.ceil((timer.ends_at_ms - Date.now()) / 1000))
+          : Math.max(0, Math.floor(timer.remaining_secs));
+      const suffix = timer.paused ? ' (pauza)' : timer.label ? ` · ${timer.label}` : '';
+      els.pulseTimerText.textContent = `${formatPulseTimerMmSs(rem)}${suffix}`;
+      els.pulseTimerBtn.classList.toggle('is-warning', !timer.paused && rem <= 60 && rem > 10);
+      els.pulseTimerBtn.classList.toggle('is-urgent', !timer.paused && rem <= 10);
+      if (
+        !timer.paused &&
+        rem === 0 &&
+        timer.ends_at_ms > 0 &&
+        lastTimerDoneEndsAtMs !== timer.ends_at_ms
+      ) {
+        lastTimerDoneEndsAtMs = timer.ends_at_ms;
+        playUiSound('timer_done', state.uiSoundsEnabled);
+      }
+    }
+  }
+
+  // Steps chip
+  const stepsCfg = state.snapshot.lesson_steps;
+  const hasSteps = Boolean(stepsCfg && stepsCfg.active && stepsCfg.steps.length > 0);
+  if (els.pulseStepsBtn && els.pulseStepsText) {
+    els.pulseStepsBtn.hidden = !hasSteps;
+    if (hasSteps) {
+      const total = stepsCfg.steps.length;
+      const completedCount = onlineStations.filter(
+        (s) => Number(s.steps_total || 0) > 0 && Number(s.steps_done || 0) >= total,
+      ).length;
+      els.pulseStepsText.textContent = `Kroki: ${completedCount}/${onlineCount} gotowych`;
+    }
+  }
+
+  // Poll chip
+  const poll = state.snapshot.active_poll ?? null;
+  const hasPoll = Boolean(poll && poll.active);
+  if (els.pulsePollBtn && els.pulsePollText) {
+    els.pulsePollBtn.hidden = !hasPoll;
+    if (hasPoll && poll) {
+      const votes = Object.keys(poll.responses || {}).length;
+      els.pulsePollText.textContent = `Ankieta: ${votes}/${Math.max(onlineCount, votes)}`;
+    }
+  }
+
+  // Raised hands chip
+  const raisedCount = onlineStations.filter((s) => s.hand_raised).length;
+  const hasHands = raisedCount > 0;
+  if (els.pulseHandsBtn && els.pulseHandsText) {
+    els.pulseHandsBtn.hidden = !hasHands;
+    if (hasHands) {
+      els.pulseHandsText.textContent = formatPulseHandsLabel(raisedCount);
+    }
+  }
+
+  // Off-task radar chip
+  const offtaskCount = state.offtaskRadarEnabled
+    ? onlineStations.filter((s) => Boolean(matchOfftaskKeyword(s.active_window))).length
+    : 0;
+  const hasOfftask = offtaskCount > 0;
+  if (!hasOfftask && state.offtaskFilterOnly) {
+    state.offtaskFilterOnly = false;
+  }
+  if (els.pulseOfftaskBtn && els.pulseOfftaskText) {
+    els.pulseOfftaskBtn.hidden = !hasOfftask;
+    els.pulseOfftaskBtn.classList.toggle('is-active', state.offtaskFilterOnly && hasOfftask);
+    if (hasOfftask) {
+      els.pulseOfftaskText.textContent = formatPulseOfftaskLabel(offtaskCount);
+    }
+  }
+
+  bar.hidden = !(hasTimer || hasSteps || hasPoll || hasHands || hasOfftask);
+}
+
+export function applyGridDensityUI(): void {
+  const density = state.gridDensity;
+  if (els.stationsContainer) {
+    els.stationsContainer.classList.remove('is-density-s', 'is-density-m', 'is-density-l');
+    els.stationsContainer.classList.add(`is-density-${density}`);
+  }
+  const map: Array<[HTMLButtonElement | null, GridDensity]> = [
+    [els.btnDensityS, 's'],
+    [els.btnDensityM, 'm'],
+    [els.btnDensityL, 'l'],
+  ];
+  for (const [btn, key] of map) {
+    if (!btn) continue;
+    const active = key === density;
+    btn.classList.toggle('is-active', active);
+    btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+  }
+}
+
+function runWithViewTransition(fn: () => void): void {
+  const doc = document as Document & {
+    startViewTransition?: (cb: () => void) => unknown;
+  };
+  const reduceMotion =
+    typeof window !== 'undefined' &&
+    window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  if (!reduceMotion && typeof doc.startViewTransition === 'function') {
+    doc.startViewTransition(fn);
+  } else {
+    fn();
+  }
+}
+
+export function setGridDensity(density: GridDensity): void {
+  state.gridDensity = density;
+  try {
+    localStorage.setItem('tablica_v8_grid_density', density);
+  } catch {
+    // brak dostępu do localStorage
+  }
+  runWithViewTransition(() => {
+    applyGridDensityUI();
+  });
+}
+
+export function setGridSort(sort: GridSortMode): void {
+  state.gridSort = sort;
+  try {
+    localStorage.setItem('tablica_v8_grid_sort', sort);
+  } catch {
+    // brak dostępu do localStorage
+  }
+  runWithViewTransition(() => {
+    renderStationsGrid();
+  });
+}
+
 export function renderHeaderCountersOnly(): void {
   const stations = state.snapshot.stations;
   const onlineCount = stations.filter((s) => s.online).length;
@@ -176,6 +374,8 @@ export function renderHeaderCountersOnly(): void {
       els.wsStatusPill.title = `${wsLbl} · v${state.snapshot.server_version}`;
     }
   }
+
+  renderClassPulseBar();
 }
 
 export function renderHeaderCounters(): void {
@@ -199,15 +399,18 @@ export function updateLivePreviewToggleUI(): void {
     else eyeClosed.removeAttribute('hidden');
   }
   if (els.livePreviewLabel) {
-    els.livePreviewLabel.textContent = active ? 'Podgląd: WŁ.' : 'Podgląd: WYŁ.';
+    els.livePreviewLabel.textContent = active ? 'Ekrany' : 'Karty';
   }
+  btn.title = active
+    ? 'Widok: Duże ekrany 16:10 — kliknij, aby przełączyć na Widok Spokojny (wizytówki)'
+    : 'Widok Spokojny (wizytówki) — kliknij, aby włączyć podgląd ekranów na żywo';
 }
 
 export function setLivePreviewEnabled(enabled: boolean): void {
   state.livePreviewEnabled = Boolean(enabled);
   try {
     if (typeof localStorage !== 'undefined') {
-      localStorage.setItem('tablica_live_preview_enabled', state.livePreviewEnabled ? '1' : '0');
+      localStorage.setItem('tablica_v7_live_preview_enabled', state.livePreviewEnabled ? '1' : '0');
     }
   } catch {
     // ignoruj brak dostępu do localStorage
@@ -261,7 +464,9 @@ export function updateSelectionUI(): void {
     }
   }
 
-  document.querySelector('.stations-grid')?.classList.toggle('is-calm-grid', !state.livePreviewEnabled);
+  document
+    .querySelector('.stations-grid')
+    ?.classList.toggle('is-calm-grid', !state.livePreviewEnabled);
   updateClassroomModeUI();
   updateAudioMuteUI();
   updateContentBlockToggleUI();
@@ -291,7 +496,10 @@ export function patchCardChatBadge(stationId: string): void {
   const unread = Number(st.unread_chat_count || 0);
   refs.chatPill.hidden = unread <= 0;
   if (unread > 0) {
-    refs.chatPill.textContent = `💬 ${unread}`;
+    refs.chatPill.replaceChildren(
+      createSvgIcon('messageSquare', 11),
+      document.createTextNode(` ${unread}`),
+    );
   }
 }
 
@@ -303,10 +511,17 @@ export function patchStationCard(refs: StationCardRefs, st: StationSummary): voi
   refs.card.classList.toggle('is-moderator', Boolean(st.online && st.is_moderator));
   refs.card.classList.toggle('is-offline', !st.online);
   refs.cb.checked = selected;
-  refs.nameEl.textContent = st.name || st.id;
   const studentName = st.student_name?.trim() || '';
-  refs.studentNameEl.textContent = studentName;
-  refs.studentNameEl.hidden = !studentName;
+  const stationLabel = st.name || st.id;
+  if (studentName) {
+    refs.nameEl.textContent = studentName;
+    refs.studentNameEl.textContent = stationLabel;
+    refs.studentNameEl.hidden = false;
+  } else {
+    refs.nameEl.textContent = stationLabel;
+    refs.studentNameEl.textContent = '';
+    refs.studentNameEl.hidden = true;
+  }
 
   refs.statusPill.className = `mini-pill status-dot-pill ${st.online ? 'is-online' : 'is-offline'}`;
   refs.statusPill.title = st.online ? 'Online' : 'Offline';
@@ -317,24 +532,36 @@ export function patchStationCard(refs: StationCardRefs, st: StationSummary): voi
   const unread = Number(st.unread_chat_count || 0);
   refs.chatPill.hidden = unread <= 0;
   if (unread > 0) {
-    refs.chatPill.textContent = `💬 ${unread}`;
+    refs.chatPill.replaceChildren(
+      createSvgIcon('messageSquare', 11),
+      document.createTextNode(` ${unread}`),
+    );
   }
   refs.menuModBtn.textContent = st.is_moderator ? 'Odbierz moderatora' : 'Mianuj moderatorem';
 
   const showHand = Boolean(st.online && st.hand_raised);
   refs.handPill.hidden = !showHand;
+  refs.handCornerBadge.hidden = !showHand;
   if (showHand) {
     const pos = st.hand_queue_pos ? `#${st.hand_queue_pos}` : '';
-    refs.handPill.textContent = pos ? `✋ ${pos}` : '✋';
+    refs.handPill.replaceChildren(createSvgIcon('hand', 12));
+    if (pos) refs.handPill.appendChild(document.createTextNode(` ${pos}`));
     const notePart = st.hand_note ? ` — „${st.hand_note}”` : '';
     refs.handPill.title = `Kolejka ${pos || '#?'}${notePart} — kliknij, aby opuścić (Shift+klik: wiadomość)`;
+    refs.handCornerBadge.replaceChildren(
+      createSvgIcon('hand', 11),
+      document.createTextNode(pos ? ` ${pos}` : ''),
+    );
   }
 
   const note = st.online && st.hand_raised && st.hand_note ? st.hand_note.trim() : '';
   refs.handNoteEl.hidden = !note;
   if (note) {
     const posPrefix = st.hand_queue_pos ? `#${st.hand_queue_pos} ` : '';
-    refs.handNoteEl.textContent = `✋ ${posPrefix}${note}`;
+    refs.handNoteEl.replaceChildren(
+      createSvgIcon('hand', 12),
+      document.createTextNode(` ${posPrefix}${note}`),
+    );
     refs.handNoteEl.title = note;
   }
 
@@ -347,10 +574,28 @@ export function patchStationCard(refs: StationCardRefs, st: StationSummary): voi
   const doneSteps = Number(st.steps_done || 0);
   const showSteps = Boolean(st.online && totalSteps > 0);
   refs.stepsPill.hidden = !showSteps;
+  refs.stepsProgressBar.hidden = !showSteps;
   if (showSteps) {
-    refs.stepsPill.textContent = `✓ ${doneSteps}/${totalSteps}`;
+    refs.stepsPill.replaceChildren(
+      createSvgIcon('check', 11),
+      document.createTextNode(` ${doneSteps}/${totalSteps}`),
+    );
     refs.stepsPill.classList.toggle('is-complete', doneSteps >= totalSteps);
     const mask = Number(st.steps_mask ?? 0);
+    const segLimit = Math.min(totalSteps, 12);
+    if (refs.stepsProgressBar.childElementCount !== segLimit) {
+      refs.stepsProgressBar.replaceChildren();
+      for (let i = 0; i < segLimit; i += 1) {
+        const seg = document.createElement('span');
+        seg.className = 'station-step-seg';
+        refs.stepsProgressBar.appendChild(seg);
+      }
+    }
+    const segEls = refs.stepsProgressBar.children;
+    for (let i = 0; i < segLimit; i += 1) {
+      const done = mask > 0 ? ((mask >>> i) & 1) === 1 : i < doneSteps;
+      segEls[i]?.classList.toggle('is-done', done);
+    }
     const doneNums: number[] = [];
     const pendingNums: number[] = [];
     const limit = Math.min(totalSteps, 32);
@@ -371,9 +616,12 @@ export function patchStationCard(refs: StationCardRefs, st: StationSummary): voi
   const submittedCount = Number(st.work_submitted_count || 0);
   const showSubmitted = Boolean(st.online && submittedCount > 0);
   refs.submittedPill.hidden = !showSubmitted;
+  refs.submittedCornerBadge.hidden = !showSubmitted;
   if (showSubmitted) {
-    refs.submittedPill.textContent = submittedCount > 1 ? `✓ Oddane (${submittedCount})` : '✓ Oddane';
+    refs.submittedPill.textContent =
+      submittedCount > 1 ? `✓ Oddane (${submittedCount})` : '✓ Oddane';
     refs.submittedPill.title = `Uczeń oddał pracę (${submittedCount}) — kliknij, aby otworzyć zebrane pliki`;
+    refs.submittedCornerBadge.textContent = submittedCount > 1 ? `✓ ${submittedCount}` : '✓ Oddane';
   }
 
   const cpu = Math.max(0, Math.min(100, Math.round(Number(st.cpu_percent || 0))));
@@ -405,6 +653,15 @@ export function patchStationCard(refs: StationCardRefs, st: StationSummary): voi
   const rawWin = (st.active_window || '').trim();
   const niceWin = rawWin === 'Program Manager' ? 'Pulpit' : rawWin;
   refs.activeWin.textContent = st.online ? niceWin || 'Pulpit' : 'Rozłączono';
+
+  const offtaskMatch =
+    st.online && state.offtaskRadarEnabled ? matchOfftaskKeyword(st.active_window) : null;
+  refs.card.classList.toggle('is-offtask', Boolean(offtaskMatch));
+  refs.offtaskCornerBadge.hidden = !offtaskMatch;
+  if (offtaskMatch) {
+    refs.offtaskCornerBadge.textContent = `Uwaga: ${offtaskMatch}`;
+    refs.offtaskCornerBadge.title = `Radar rozproszenia — okno: ${niceWin || rawWin}`;
+  }
 
   refs.streamBadge.hidden = !(st.online && st.stream_mode === 'focus');
   refs.streamBadge.textContent = st.stream_mode === 'focus' ? 'FOCUS' : '';
@@ -441,6 +698,9 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
   const head = document.createElement('div');
   head.className = 'station-card-head';
 
+  const titleRow = document.createElement('div');
+  titleRow.className = 'station-card-title-row';
+
   const selectLabel = document.createElement('label');
   selectLabel.className = 'station-select-label';
 
@@ -457,12 +717,15 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
     updateSelectionUI();
   });
 
+  const identity = document.createElement('div');
+  identity.className = 'station-identity';
   const nameEl = document.createElement('span');
   nameEl.className = 'station-name';
   const studentNameEl = document.createElement('span');
   studentNameEl.className = 'station-student-name';
   studentNameEl.hidden = true;
-  selectLabel.append(cb, nameEl, studentNameEl);
+  identity.append(nameEl, studentNameEl);
+  selectLabel.append(cb, identity);
 
   const pills = document.createElement('div');
   pills.className = 'station-state-pills';
@@ -504,7 +767,7 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
   handPill.title = 'Uczeń podniósł rękę — kliknij, aby opuścić (Shift+klik: wyślij wiadomość)';
   handPill.setAttribute('aria-label', 'Opuść podniesioną rękę na tym stanowisku');
   handPill.style.cursor = 'pointer';
-  handPill.textContent = '✋';
+  handPill.appendChild(createSvgIcon('hand', 12));
   handPill.addEventListener('click', (e: MouseEvent) => {
     e.stopPropagation();
     if (e.shiftKey && els.dialogMessage) {
@@ -616,9 +879,9 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
     lockPill,
     examPill,
     warnPill,
-    statusPill,
   );
-  head.append(selectLabel, pills);
+  titleRow.append(selectLabel, statusPill);
+  head.append(titleRow, pills);
 
   const screenWrap = document.createElement('div');
   screenWrap.className = 'station-screen-wrap';
@@ -706,7 +969,7 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
 
   const menuBtn = document.createElement('button');
   menuBtn.type = 'button';
-  menuBtn.className = 'station-hover-btn';
+  menuBtn.className = 'station-head-menu-btn';
   menuBtn.setAttribute('aria-label', `Więcej akcji: ${st.name}`);
   menuBtn.setAttribute('aria-expanded', 'false');
   menuBtn.title = 'Menu stanowiska (Diagnostyka, Zasilanie)';
@@ -760,9 +1023,7 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
         open_now: true,
       });
       showToast(
-        nextActive
-          ? `Nadano rolę Moderatora: ${st.name}`
-          : `Odebrano rolę Moderatora: ${st.name}`,
+        nextActive ? `Nadano rolę Moderatora: ${st.name}` : `Odebrano rolę Moderatora: ${st.name}`,
         'success',
       );
     } catch (err) {
@@ -795,9 +1056,68 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
   handNoteEl.className = 'station-hand-note';
   handNoteEl.hidden = true;
 
-  hoverActions.append(hoverLockBtn, hoverMsgBtn, menuBtn);
-  screenWrap.append(screenBtn, hoverActions, cardMenu);
-  card.append(head, screenWrap, handNoteEl);
+  const hoverPraiseBtn = document.createElement('button');
+  hoverPraiseBtn.type = 'button';
+  hoverPraiseBtn.className = 'station-hover-btn is-praise-btn';
+  hoverPraiseBtn.setAttribute('aria-label', `Wyślij pochwałę do ${st.name}`);
+  hoverPraiseBtn.title = 'Wyślij szybką pochwałę (1 kliknięcie)';
+  hoverPraiseBtn.appendChild(createSvgIcon('sparkles', 12));
+  const hoverPraiseLbl = document.createElement('span');
+  hoverPraiseLbl.textContent = 'Brawo';
+  hoverPraiseBtn.appendChild(hoverPraiseLbl);
+  hoverPraiseBtn.addEventListener('click', async (e: MouseEvent) => {
+    e.stopPropagation();
+    closeAllStationCardMenus();
+    try {
+      await apiPost<DispatchCountResponse>('/api/message', {
+        station_ids: [st.id],
+        message: 'Świetna robota! Tak trzymaj.',
+        duration_secs: 6,
+      });
+      showToast(`Wysłano pochwałę do ${st.name}`, 'success');
+    } catch (err) {
+      showToast(getErrorMessage(err), 'error');
+    }
+  });
+
+  const cornerBadges = document.createElement('div');
+  cornerBadges.className = 'station-corner-badges';
+  const handCornerBadge = document.createElement('span');
+  handCornerBadge.className = 'station-hand-corner';
+  handCornerBadge.hidden = true;
+  const submittedCornerBadge = document.createElement('span');
+  submittedCornerBadge.className = 'station-submitted-corner';
+  submittedCornerBadge.hidden = true;
+  const offtaskCornerBadge = document.createElement('span');
+  offtaskCornerBadge.className = 'station-corner-badge is-offtask';
+  offtaskCornerBadge.hidden = true;
+  cornerBadges.append(handCornerBadge, submittedCornerBadge, offtaskCornerBadge);
+
+  const stepsProgressBar = document.createElement('div');
+  stepsProgressBar.className = 'station-steps-bar';
+  stepsProgressBar.hidden = true;
+
+  hoverActions.append(hoverPraiseBtn, hoverLockBtn, hoverMsgBtn);
+  screenWrap.append(screenBtn, cornerBadges, hoverActions, stepsProgressBar);
+
+  const compactFocusBtn = document.createElement('button');
+  compactFocusBtn.type = 'button';
+  compactFocusBtn.className = 'station-compact-focus-btn';
+  compactFocusBtn.setAttribute('aria-label', `Podgląd ekranu: ${st.name}`);
+  compactFocusBtn.title = 'Otwórz podgląd na żywo (Focus)';
+  compactFocusBtn.appendChild(createSvgIcon('eye', 13));
+  compactFocusBtn.addEventListener('click', (e: MouseEvent) => {
+    e.stopPropagation();
+    closeAllStationCardMenus();
+    openFocusModal(st.id, false);
+  });
+
+  const headMenuWrap = document.createElement('div');
+  headMenuWrap.className = 'station-head-menu-wrap';
+  headMenuWrap.append(menuBtn, cardMenu);
+  titleRow.append(compactFocusBtn, headMenuWrap);
+
+  card.append(screenWrap, head, handNoteEl);
 
   const refs: StationCardRefs = {
     card,
@@ -829,6 +1149,12 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
     hoverLockOpenIcon,
     hoverLockLabel,
     hoverMsgBtn,
+    hoverPraiseBtn,
+    stepsProgressBar,
+    handCornerBadge,
+    submittedCornerBadge,
+    offtaskCornerBadge,
+    compactFocusBtn,
     menuBtn,
     cardMenu,
   };
@@ -840,17 +1166,60 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
 export function getFilteredStations(): StationSummary[] {
   const all = state.snapshot.stations;
   const q = state.filterQuery.trim().toLowerCase();
-  if (!q) return all;
-  return all.filter((st) => {
-    return (
-      st.name.toLowerCase().includes(q) ||
-      (st.student_name || '').toLowerCase().includes(q) ||
-      st.hostname.toLowerCase().includes(q) ||
-      st.ip.toLowerCase().includes(q) ||
-      st.os_user.toLowerCase().includes(q) ||
-      st.active_window.toLowerCase().includes(q)
+  let filtered = q
+    ? all.filter((st) => {
+        return (
+          st.name.toLowerCase().includes(q) ||
+          (st.student_name || '').toLowerCase().includes(q) ||
+          st.hostname.toLowerCase().includes(q) ||
+          st.ip.toLowerCase().includes(q) ||
+          st.os_user.toLowerCase().includes(q) ||
+          st.active_window.toLowerCase().includes(q)
+        );
+      })
+    : all.slice();
+
+  if (state.offtaskFilterOnly && state.offtaskRadarEnabled) {
+    const onlyOfftask = filtered.filter(
+      (st) => st.online && Boolean(matchOfftaskKeyword(st.active_window)),
     );
+    if (onlyOfftask.length > 0) {
+      filtered = onlyOfftask;
+    } else {
+      state.offtaskFilterOnly = false;
+    }
+  }
+
+  const labelOf = (s: StationSummary): string =>
+    (s.student_name?.trim() || s.name || s.id).toLowerCase();
+  filtered.sort((a, b) => {
+    if (a.online !== b.online) return a.online ? -1 : 1;
+    if (state.gridSort === 'offtask' && a.online) {
+      const aOff = Boolean(matchOfftaskKeyword(a.active_window));
+      const bOff = Boolean(matchOfftaskKeyword(b.active_window));
+      if (aOff !== bOff) return aOff ? -1 : 1;
+      if (a.hand_raised !== b.hand_raised) return a.hand_raised ? -1 : 1;
+    } else if (state.gridSort === 'priority' && a.online) {
+      if (a.hand_raised !== b.hand_raised) return a.hand_raised ? -1 : 1;
+      if (a.hand_raised && b.hand_raised) {
+        const diff = (a.hand_queue_pos ?? 9999) - (b.hand_queue_pos ?? 9999);
+        if (diff !== 0) return diff;
+      }
+      const aUnread = Number(a.unread_chat_count || 0) > 0;
+      const bUnread = Number(b.unread_chat_count || 0) > 0;
+      if (aUnread !== bUnread) return aUnread ? -1 : 1;
+    } else if (state.gridSort === 'steps' && a.online) {
+      const aHas = Number(a.steps_total || 0) > 0;
+      const bHas = Number(b.steps_total || 0) > 0;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      if (aHas && bHas) {
+        const diff = Number(a.steps_done || 0) - Number(b.steps_done || 0);
+        if (diff !== 0) return diff;
+      }
+    }
+    return labelOf(a).localeCompare(labelOf(b), 'pl');
   });
+  return filtered;
 }
 
 function renderRowSelectButtons(
@@ -859,7 +1228,7 @@ function renderRowSelectButtons(
   slotAssignmentMap: Map<string, StationSummary>,
 ): void {
   if (!els.rowSelectBar) return;
-  els.rowSelectBar.innerHTML = '';
+  els.rowSelectBar.replaceChildren();
   for (let r = 0; r < rows; r += 1) {
     const btn = document.createElement('button');
     btn.type = 'button';
@@ -928,7 +1297,10 @@ export function scheduleVisibleStationsSync(): void {
 
 export function syncVisibleStationsToServer(force = false): void {
   if (!state.ws || state.ws.readyState !== WebSocket.OPEN) return;
-  if ((!state.livePreviewEnabled || (document.hidden && state.bgStreamPaused)) && !state.focusStationId) {
+  if (
+    (!state.livePreviewEnabled || (document.hidden && state.bgStreamPaused)) &&
+    !state.focusStationId
+  ) {
     const pausedKey = '__PAUSED__';
     if (force || state.lastSentVisibleKey !== pausedKey) {
       state.lastSentVisibleKey = pausedKey;
@@ -999,7 +1371,7 @@ export function renderStationsGrid(): void {
   state.visibleStationIds.clear();
   state.cardRefs.clear();
   if (els.stationsContainer) {
-    els.stationsContainer.innerHTML = '';
+    els.stationsContainer.replaceChildren();
   }
 
   if (!hasAllStations) {
@@ -1016,6 +1388,9 @@ export function renderStationsGrid(): void {
     els.stationsContainer?.classList.remove('is-desk-map');
     if (els.layoutToolbar) els.layoutToolbar.hidden = true;
     if (els.teacherDeskBanner) els.teacherDeskBanner.hidden = true;
+    if (els.workspaceToolbar) els.workspaceToolbar.hidden = false;
+    if (els.gridSortSelect) els.gridSortSelect.value = state.gridSort;
+    applyGridDensityUI();
 
     for (const st of filtered) {
       const card = createStationCard(st, false);
@@ -1220,7 +1595,11 @@ export function setupMarqueeSelection(): void {
   const finishMarquee = (e: PointerEvent): void => {
     if (!active) return;
     active = false;
-    if (!movedBeyondThreshold && !(e.shiftKey || e.ctrlKey || e.metaKey) && state.selectedIds.size > 0) {
+    if (
+      !movedBeyondThreshold &&
+      !(e.shiftKey || e.ctrlKey || e.metaKey) &&
+      state.selectedIds.size > 0
+    ) {
       state.selectedIds.clear();
       updateSelectionUI();
     }

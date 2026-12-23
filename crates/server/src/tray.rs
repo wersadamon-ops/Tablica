@@ -162,108 +162,11 @@ fn to_wide_null(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-fn in_rounded_rect(x: f32, y: f32, left: f32, top: f32, width: f32, height: f32, r: f32) -> bool {
-    let right = left + width;
-    let bottom = top + height;
-    if x < left || x > right || y < top || y > bottom {
-        return false;
-    }
-    let cx = if x < left + r {
-        left + r
-    } else if x > right - r {
-        right - r
-    } else {
-        return true;
-    };
-    let cy = if y < top + r {
-        top + r
-    } else if y > bottom - r {
-        bottom - r
-    } else {
-        return true;
-    };
-    let dx = x - cx;
-    let dy = y - cy;
-    dx * dx + dy * dy <= r * r
-}
-
-fn sample_icon_svg_rgba(sx: f32, sy: f32) -> [u8; 4] {
-    if !in_rounded_rect(sx, sy, 4.0, 4.0, 56.0, 56.0, 16.0) {
-        return [0, 0, 0, 0];
-    }
-
-    let t = ((sx + sy) / 128.0).clamp(0.0, 1.0);
-    let bg_r = 37.0 + (26.0 - 37.0) * t;
-    let bg_g = 99.0 + (86.0 - 99.0) * t;
-    let bg_b = 235.0 + (219.0 - 235.0) * t;
-
-    let in_monitor_outer = in_rounded_rect(sx, sy, 12.6, 14.6, 38.8, 26.8, 5.4);
-    let in_monitor_inner = in_rounded_rect(sx, sy, 15.4, 17.4, 33.2, 21.2, 2.6);
-    let on_frame = in_monitor_outer && !in_monitor_inner;
-
-    let in_solid_tile = in_rounded_rect(sx, sy, 19.0, 21.0, 11.0, 6.0, 1.5)
-        || in_rounded_rect(sx, sy, 34.0, 30.0, 11.0, 6.0, 1.5);
-    let in_soft_tile = in_rounded_rect(sx, sy, 34.0, 21.0, 11.0, 6.0, 1.5)
-        || in_rounded_rect(sx, sy, 19.0, 30.0, 11.0, 6.0, 1.5);
-
-    let on_stand_stem = (30.6..=33.4).contains(&sx) && (40.0..=48.0).contains(&sy);
-    let on_stand_base = (24.0..=40.0).contains(&sx) && (45.6..=48.4).contains(&sy);
-
-    if on_frame || in_solid_tile || on_stand_stem || on_stand_base {
-        [255, 255, 255, 255]
-    } else if in_soft_tile {
-        let blend = |c: f32| (c * 0.45 + 255.0 * 0.55).round().clamp(0.0, 255.0) as u8;
-        [blend(bg_r), blend(bg_g), blend(bg_b), 255]
-    } else {
-        [
-            bg_r.round().clamp(0.0, 255.0) as u8,
-            bg_g.round().clamp(0.0, 255.0) as u8,
-            bg_b.round().clamp(0.0, 255.0) as u8,
-            255,
-        ]
-    }
-}
-
 pub(crate) fn render_tray_icon_bgra(size: usize) -> Vec<u8> {
-    if size == 0 {
-        return Vec::new();
-    }
-    let scale = 64.0 / (size as f32);
-    let offsets = [0.25_f32, 0.75_f32];
-    let mut out = Vec::with_capacity(size * size * 4);
-    for y in 0..size {
-        for x in 0..size {
-            let mut sum_r = 0.0_f32;
-            let mut sum_g = 0.0_f32;
-            let mut sum_b = 0.0_f32;
-            let mut sum_a = 0.0_f32;
-            let mut opaque_samples = 0.0_f32;
-            for &oy in &offsets {
-                for &ox in &offsets {
-                    let sx = (x as f32 + ox) * scale;
-                    let sy = (y as f32 + oy) * scale;
-                    let [r, g, b, a] = sample_icon_svg_rgba(sx, sy);
-                    if a > 0 {
-                        sum_r += r as f32;
-                        sum_g += g as f32;
-                        sum_b += b as f32;
-                        sum_a += a as f32;
-                        opaque_samples += 1.0;
-                    }
-                }
-            }
-            if opaque_samples > 0.0 {
-                let b = (sum_b / opaque_samples).round().clamp(0.0, 255.0) as u8;
-                let g = (sum_g / opaque_samples).round().clamp(0.0, 255.0) as u8;
-                let r = (sum_r / opaque_samples).round().clamp(0.0, 255.0) as u8;
-                let a = (sum_a / 4.0).round().clamp(0.0, 255.0) as u8;
-                out.extend_from_slice(&[b, g, r, a]);
-            } else {
-                out.extend_from_slice(&[0, 0, 0, 0]);
-            }
-        }
-    }
-    out
+    tablica_protocol::icon_gen::render_icon_bgra_top_down(
+        size,
+        tablica_protocol::icon_gen::IconVariant::Teacher,
+    )
 }
 
 fn fallback_default_hicon() -> Option<(HICON, bool)> {

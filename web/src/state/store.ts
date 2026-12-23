@@ -19,6 +19,25 @@ import type {
 
 export type WsConnectionStatus = 'connecting' | 'online' | 'offline';
 export type ItSidebarTab = 'policies' | 'tools';
+export type GridDensity = 's' | 'm' | 'l';
+export type GridSortMode = 'priority' | 'name' | 'steps' | 'offtask';
+
+export const DEFAULT_OFFTASK_KEYWORDS = [
+  'youtube',
+  'discord',
+  'tiktok',
+  'instagram',
+  'facebook',
+  'twitch',
+  'steam',
+  'roblox',
+  'minecraft',
+  'epic games',
+  'poki',
+  'crazygames',
+  'netflix',
+  'spotify',
+];
 
 export interface CollectPreviewState {
   batch: string;
@@ -110,6 +129,12 @@ export interface StationCardRefs {
   hoverLockOpenIcon: SVGSVGElement;
   hoverLockLabel: HTMLSpanElement;
   hoverMsgBtn: HTMLButtonElement;
+  hoverPraiseBtn: HTMLButtonElement;
+  stepsProgressBar: HTMLDivElement;
+  handCornerBadge: HTMLSpanElement;
+  submittedCornerBadge: HTMLSpanElement;
+  offtaskCornerBadge: HTMLSpanElement;
+  compactFocusBtn: HTMLButtonElement;
   menuBtn: HTMLButtonElement;
   cardMenu: HTMLDivElement;
 }
@@ -145,6 +170,7 @@ export interface AppState {
   arrowModeEnabled: boolean;
   arrowDragStart: NormalizedPoint | null;
   focusChatOpen: boolean;
+  focusZoom1x1: boolean;
   chatThreads: Map<string, ChatMessage[]>;
   focusRenderQueue: FocusRenderItem[];
   focusRenderBusy: boolean;
@@ -153,6 +179,13 @@ export interface AppState {
   lastSentVisibleKey: string;
   visibleSyncTimer: number;
   livePreviewEnabled: boolean;
+  gridDensity: GridDensity;
+  gridSort: GridSortMode;
+  uiSoundsEnabled: boolean;
+  calmMode: boolean;
+  offtaskRadarEnabled: boolean;
+  offtaskKeywords: string[];
+  offtaskFilterOnly: boolean;
   focusPausedByBg: boolean;
   bgStreamPaused: boolean;
   bgPauseTimer: number;
@@ -185,7 +218,7 @@ export interface AppState {
 function loadLivePreviewPreference(): boolean {
   try {
     if (typeof localStorage !== 'undefined') {
-      const raw = localStorage.getItem('tablica_v6_live_preview_enabled');
+      const raw = localStorage.getItem('tablica_v7_live_preview_enabled');
       if (raw === '0' || raw === 'false') return false;
       if (raw === '1' || raw === 'true') return true;
     }
@@ -193,6 +226,86 @@ function loadLivePreviewPreference(): boolean {
     // brak dostępu do localStorage
   }
   return true;
+}
+
+function loadGridDensityPreference(): GridDensity {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('tablica_v8_grid_density');
+      if (raw === 's' || raw === 'm' || raw === 'l') return raw;
+    }
+  } catch {
+    // brak dostępu do localStorage
+  }
+  return 'm';
+}
+
+function loadGridSortPreference(): GridSortMode {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('tablica_v8_grid_sort');
+      if (raw === 'priority' || raw === 'name' || raw === 'steps' || raw === 'offtask') return raw;
+    }
+  } catch {
+    // brak dostępu do localStorage
+  }
+  return 'priority';
+}
+
+function loadUiSoundsEnabled(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('tablica_v8_ui_sounds');
+      if (raw === '0' || raw === 'false') return false;
+      if (raw === '1' || raw === 'true') return true;
+    }
+  } catch {
+    // brak dostępu do localStorage
+  }
+  return true;
+}
+
+function loadCalmModeEnabled(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('tablica_v8_calm_mode');
+      return raw === '1' || raw === 'true';
+    }
+  } catch {
+    // brak dostępu do localStorage
+  }
+  return false;
+}
+
+function loadOfftaskRadarEnabled(): boolean {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('tablica_v8_offtask_enabled');
+      if (raw === '0' || raw === 'false') return false;
+      if (raw === '1' || raw === 'true') return true;
+    }
+  } catch {
+    // brak dostępu do localStorage
+  }
+  return true;
+}
+
+function loadOfftaskKeywords(): string[] {
+  try {
+    if (typeof localStorage !== 'undefined') {
+      const raw = localStorage.getItem('tablica_v8_offtask_keywords');
+      if (raw !== null) {
+        const parsed = raw
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .filter(Boolean);
+        if (parsed.length > 0) return parsed;
+      }
+    }
+  } catch {
+    // brak dostępu do localStorage
+  }
+  return [...DEFAULT_OFFTASK_KEYWORDS];
 }
 
 export const state: AppState = {
@@ -245,6 +358,7 @@ export const state: AppState = {
   arrowModeEnabled: false,
   arrowDragStart: null,
   focusChatOpen: false,
+  focusZoom1x1: false,
   chatThreads: new Map(),
   focusRenderQueue: [],
   focusRenderBusy: false,
@@ -253,6 +367,13 @@ export const state: AppState = {
   lastSentVisibleKey: '',
   visibleSyncTimer: 0,
   livePreviewEnabled: loadLivePreviewPreference(),
+  gridDensity: loadGridDensityPreference(),
+  gridSort: loadGridSortPreference(),
+  uiSoundsEnabled: loadUiSoundsEnabled(),
+  calmMode: loadCalmModeEnabled(),
+  offtaskRadarEnabled: loadOfftaskRadarEnabled(),
+  offtaskKeywords: loadOfftaskKeywords(),
+  offtaskFilterOnly: false,
   focusPausedByBg: false,
   bgStreamPaused: false,
   bgPauseTimer: 0,
@@ -281,7 +402,7 @@ export const state: AppState = {
   pressedVks: new Set(),
   pairingData: null,
   pskRevealed: false,
-  lastLockMessage: 'ODŁÓŻ MYSZKĘ • PODNIEŚ WZROK • POSŁUCHAJ NAUCZYCIELA',
+  lastLockMessage: 'Pauza na chwilę — spójrz na tablicę',
   timerTickInterval: 0,
   collectPreviewState: null,
 };
@@ -303,6 +424,31 @@ export interface DomElements {
   wsStatusPill: HTMLElement | null;
   wsStatusText: HTMLElement | null;
   onlineCounter: HTMLElement | null;
+  classPulseBar: HTMLElement | null;
+  pulseTimerBtn: HTMLButtonElement | null;
+  pulseTimerText: HTMLElement | null;
+  pulseStepsBtn: HTMLButtonElement | null;
+  pulseStepsText: HTMLElement | null;
+  pulsePollBtn: HTMLButtonElement | null;
+  pulsePollText: HTMLElement | null;
+  pulseHandsBtn: HTMLButtonElement | null;
+  pulseHandsText: HTMLElement | null;
+  pulseOfftaskBtn: HTMLButtonElement | null;
+  pulseOfftaskText: HTMLElement | null;
+  btnOfftaskRadar: HTMLButtonElement | null;
+  btnUiSounds: HTMLButtonElement | null;
+  btnCalmMode: HTMLButtonElement | null;
+  btnOfftaskConfig: HTMLButtonElement | null;
+  dialogOfftaskConfig: HTMLDialogElement | null;
+  btnCloseOfftaskConfig: HTMLButtonElement | null;
+  btnCancelOfftaskConfig: HTMLButtonElement | null;
+  formOfftaskConfig: HTMLFormElement | null;
+  offtaskKeywordsInput: HTMLTextAreaElement | null;
+  workspaceToolbar: HTMLElement | null;
+  gridSortSelect: HTMLSelectElement | null;
+  btnDensityS: HTMLButtonElement | null;
+  btnDensityM: HTMLButtonElement | null;
+  btnDensityL: HTMLButtonElement | null;
   btnRaisedHandsPill: HTMLButtonElement | null;
   raisedHandsCount: HTMLElement | null;
   handsQueuePopover: HTMLElement | null;
@@ -324,8 +470,6 @@ export interface DomElements {
   modeAttentionLabel: HTMLElement | null;
   btnModeDemo: HTMLButtonElement | null;
   btnModeExam: HTMLButtonElement | null;
-  btnOpenSendMenu: HTMLButtonElement | null;
-  sendActionMenu: HTMLElement | null;
   btnToggleItSidebar: HTMLButtonElement | null;
   itSidebar: HTMLElement | null;
   itSidebarBackdrop: HTMLElement | null;
@@ -393,6 +537,15 @@ export interface DomElements {
   dialogFocus: HTMLDialogElement | null;
   focusTitle: HTMLElement | null;
   focusSubtitle: HTMLElement | null;
+  btnFocusPrev: HTMLButtonElement | null;
+  btnFocusNext: HTMLButtonElement | null;
+  btnFocusNextHand: HTMLButtonElement | null;
+  focusNextHandLabel: HTMLElement | null;
+  btnFocusZoom: HTMLButtonElement | null;
+  btnFocusInfoToggle: HTMLButtonElement | null;
+  btnFocusTerminalToggle: HTMLButtonElement | null;
+  focusMetricsBar: HTMLElement | null;
+  focusTerminalDetails: HTMLDetailsElement | null;
   focusControlToggle: HTMLInputElement | null;
   btnFocusArrowMode: HTMLButtonElement | null;
   btnFocusChatToggle: HTMLButtonElement | null;
@@ -607,8 +760,6 @@ export const els: DomElements = {
   modeAttentionLabel: elById('mode-attention-label'),
   btnModeDemo: elById('btn-mode-demo'),
   btnModeExam: elById('btn-mode-exam'),
-  btnOpenSendMenu: elById('btn-open-send-menu'),
-  sendActionMenu: elById('send-action-menu'),
   btnToggleItSidebar: elById('btn-toggle-it-sidebar'),
   itSidebar: elById('it-sidebar'),
   itSidebarBackdrop: elById('it-sidebar-backdrop'),
@@ -676,10 +827,19 @@ export const els: DomElements = {
   dialogFocus: elById('dialog-focus'),
   focusTitle: elById('focus-title'),
   focusSubtitle: elById('focus-subtitle'),
+  btnFocusPrev: elById('btn-focus-prev'),
+  btnFocusNext: elById('btn-focus-next'),
+  btnFocusNextHand: elById('btn-focus-next-hand'),
+  focusNextHandLabel: elById('focus-next-hand-label'),
   focusControlToggle: elById('focus-control-toggle'),
   btnFocusArrowMode: elById('btn-focus-arrow-mode'),
   btnFocusChatToggle: elById('btn-focus-chat-toggle'),
   focusChatBadge: elById('focus-chat-badge'),
+  btnFocusZoom: elById('btn-focus-zoom'),
+  btnFocusInfoToggle: elById('btn-focus-info-toggle'),
+  btnFocusTerminalToggle: elById('btn-focus-terminal-toggle'),
+  focusMetricsBar: elById('focus-metrics-bar'),
+  focusTerminalDetails: elById('focus-terminal-details'),
   focusArrowBar: elById('focus-arrow-bar'),
   focusArrowLabel: elById('focus-arrow-label'),
   focusArrowColor: elById('focus-arrow-color'),
@@ -854,4 +1014,30 @@ export const els: DomElements = {
 
   firstAidProgramGroup: elById('first-aid-program-group'),
   btnDownloadAssistant: elById('btn-download-assistant'),
+
+  classPulseBar: elById('class-pulse-bar'),
+  pulseTimerBtn: elById('pulse-timer-btn'),
+  pulseTimerText: elById('pulse-timer-text'),
+  pulseStepsBtn: elById('pulse-steps-btn'),
+  pulseStepsText: elById('pulse-steps-text'),
+  pulsePollBtn: elById('pulse-poll-btn'),
+  pulsePollText: elById('pulse-poll-text'),
+  pulseHandsBtn: elById('pulse-hands-btn'),
+  pulseHandsText: elById('pulse-hands-text'),
+  pulseOfftaskBtn: elById('pulse-offtask-btn'),
+  pulseOfftaskText: elById('pulse-offtask-text'),
+  workspaceToolbar: elById('workspace-toolbar'),
+  gridSortSelect: elById('grid-sort-select'),
+  btnOfftaskRadar: elById('btn-offtask-radar'),
+  btnUiSounds: elById('btn-ui-sounds'),
+  btnCalmMode: elById('btn-calm-mode'),
+  btnOfftaskConfig: elById('btn-offtask-config'),
+  dialogOfftaskConfig: elById('dialog-offtask-config'),
+  btnCloseOfftaskConfig: elById('btn-close-offtask-config'),
+  btnCancelOfftaskConfig: elById('btn-cancel-offtask-config'),
+  formOfftaskConfig: elById('form-offtask-config'),
+  offtaskKeywordsInput: elById('offtask-keywords-input'),
+  btnDensityS: elById('btn-density-s'),
+  btnDensityM: elById('btn-density-m'),
+  btnDensityL: elById('btn-density-l'),
 };

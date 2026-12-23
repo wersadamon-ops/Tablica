@@ -1,5 +1,4 @@
 import { apiGet, decodeBase64ToBytes, showToast } from '../net/http';
-import { connectWebSockets, registerWsTransportHooks, sendWs } from './wsTransport';
 import { els, state } from '../state/store';
 import type {
   ClassroomLayout,
@@ -25,6 +24,7 @@ import {
   updateTimerUI,
 } from '../ui/classroomTools';
 import {
+  type CollectedReadyPayload,
   handleBinaryScreenFrame,
   handleCollectedReady,
   handleFileStatus,
@@ -32,10 +32,9 @@ import {
   handleScreenFrame,
   handleShellOutput,
   handleUpdateStatus,
+  type JsonScreenFrameInput,
   renderFocusChatMessages,
   updateFocusModalHeaderAndMetrics,
-  type CollectedReadyPayload,
-  type JsonScreenFrameInput,
 } from '../ui/focus';
 import {
   patchStationCard,
@@ -45,7 +44,12 @@ import {
   scheduleVisibleStationsSync,
   syncVisibleStationsToServer,
 } from '../ui/grid';
-import { enqueueGridFrame, pruneGridFrameSlots, releaseGridCanvas, resolveImageMime } from '../ui/gridCanvas';
+import {
+  enqueueGridFrame,
+  pruneGridFrameSlots,
+  releaseGridCanvas,
+  resolveImageMime,
+} from '../ui/gridCanvas';
 import {
   renderCollectedBatches,
   renderMacrosDock,
@@ -60,6 +64,7 @@ import {
   updateFileLockToggleUI,
   updatePersonalizationToggleUI,
 } from '../ui/policies';
+import { playUiSound } from '../ui/soundFx';
 import {
   refreshStepsProgressBadgesOnly,
   releaseLocalVoicePipeline,
@@ -70,6 +75,7 @@ import {
   updateStepsProgressSummary,
   updateVoiceToggleUI,
 } from '../ui/voiceSteps';
+import { connectWebSockets, registerWsTransportHooks, sendWs } from './wsTransport';
 
 function isRecord(val: unknown): val is Record<string, unknown> {
   return typeof val === 'object' && val !== null;
@@ -112,12 +118,12 @@ export function applySnapshot(data: SnapshotInput): void {
     collected_batches: Array.isArray(data.collected_batches) ? data.collected_batches : [],
     lesson_steps: data.lesson_steps ?? state.snapshot.lesson_steps,
     lesson_timer:
-      data.lesson_timer !== undefined ? data.lesson_timer : state.snapshot.lesson_timer ?? null,
+      data.lesson_timer !== undefined ? data.lesson_timer : (state.snapshot.lesson_timer ?? null),
     active_poll:
-      data.active_poll !== undefined ? data.active_poll : state.snapshot.active_poll ?? null,
+      data.active_poll !== undefined ? data.active_poll : (state.snapshot.active_poll ?? null),
     lesson_templates: Array.isArray(data.lesson_templates)
       ? data.lesson_templates
-      : state.snapshot.lesson_templates ?? [],
+      : (state.snapshot.lesson_templates ?? []),
     classroom_mode: data.classroom_mode ?? state.snapshot.classroom_mode ?? 'work',
     first_aid_program: data.first_aid_program ?? state.snapshot.first_aid_program ?? 'all',
     voice_active: Boolean(data.voice_active),
@@ -188,9 +194,14 @@ export function handleStationUpdate(station: StationSummary): void {
   const prev = list[idx];
   const prevHand = Boolean(prev?.hand_raised);
   const prevOnline = Boolean(prev?.online);
+  const prevSubmitted = Number(prev?.work_submitted_count || 0);
+  const nextSubmitted = Number(station.work_submitted_count || 0);
   list[idx] = station;
   if (!prevHand && station.online && station.hand_raised) {
+    playUiSound('hand', state.uiSoundsEnabled);
     showToast(`✋ ${station.name || station.id} podniósł rękę!`, 'info');
+  } else if (station.online && nextSubmitted > prevSubmitted) {
+    playUiSound('submit', state.uiSoundsEnabled);
   }
   renderHeaderCountersOnly();
 

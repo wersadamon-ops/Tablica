@@ -998,6 +998,7 @@ fn bgra_downscale_with_map(
     dst.resize(out_len, 0);
 
     // Ścieżka SIMD (AVX2/SSE4.1 przez fast_image_resize) dla ciasnego bufora BGRA przy skalowaniu.
+    // Dla większych obrazów (Focus/Demo) używamy CatmullRom, a dla miniaturek Bilinear (ostry tekst ClearType).
     if (map.out_w != src_w || map.out_h != src_h)
         && row_pitch == min_stride
         && src.len() >= min_stride.saturating_mul(src_h as usize)
@@ -1016,8 +1017,13 @@ fn bgra_downscale_with_map(
             )),
         ) {
             let mut resizer = fast_image_resize::Resizer::new();
+            let filter = if map.out_w >= 1000 {
+                fast_image_resize::FilterType::CatmullRom
+            } else {
+                fast_image_resize::FilterType::Bilinear
+            };
             let opts = fast_image_resize::ResizeOptions::new()
-                .resize_alg(fast_image_resize::ResizeAlg::Nearest);
+                .resize_alg(fast_image_resize::ResizeAlg::Convolution(filter));
             if resizer.resize(&src_img, &mut dst_bgra, Some(&opts)).is_ok() {
                 for (px, out_px) in dst_bgra
                     .buffer()

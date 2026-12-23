@@ -34,7 +34,10 @@ const ES_MULTILINE_STYLE: u32 = 0x0004;
 const ES_AUTOVSCROLL_STYLE: u32 = 0x0040;
 const ES_AUTOHSCROLL_STYLE: u32 = 0x0080;
 const ES_READONLY_STYLE: u32 = 0x0800;
-const BS_DEFPUSHBUTTON_STYLE: u32 = 0x0001;
+const BS_OWNERDRAW_STYLE: u32 = 0x000B;
+const WM_DRAWITEM_MSG: u32 = 0x002B;
+const WM_CTLCOLOREDIT_MSG: u32 = 0x0133;
+const WM_CTLCOLORSTATIC_MSG: u32 = 0x0138;
 
 const CTRL_ID_HISTORY: isize = 1001;
 const CTRL_ID_INPUT: isize = 1002;
@@ -43,6 +46,7 @@ const BN_CLICKED_CODE: u32 = 0;
 
 static GLOBAL_CHAT_STATE: OnceLock<Arc<ChatSharedState>> = OnceLock::new();
 static ORIG_INPUT_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+static CHAT_UI_FONT: AtomicIsize = AtomicIsize::new(0);
 
 struct ChatSharedState {
     history_lines: Mutex<Vec<String>>,
@@ -232,7 +236,10 @@ fn run_chat_loop(state: Arc<ChatSharedState>, tid_tx: std::sync::mpsc::Sender<u3
             None,
             None,
         ) {
-            Ok(h) => h,
+            Ok(h) => {
+                crate::helper::ui_theme::apply_modern_window_chrome(h, true);
+                h
+            }
             Err(err) => {
                 warn!(error = %err, "Nie udało się utworzyć okna czatu pomocy");
                 return;
@@ -291,7 +298,7 @@ fn run_chat_loop(state: Arc<ChatSharedState>, tid_tx: std::sync::mpsc::Sender<u3
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(send_label.as_ptr()),
             windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
-                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_DEFPUSHBUTTON_STYLE,
+                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW_STYLE,
             ),
             cw - 88,
             ch - 42,
@@ -321,6 +328,7 @@ fn run_chat_loop(state: Arc<ChatSharedState>, tid_tx: std::sync::mpsc::Sender<u3
             PCWSTR(font_face.as_ptr()),
         );
         if !font.is_invalid() {
+            CHAT_UI_FONT.store(font.0 as isize, Ordering::SeqCst);
             for h in [hist, inp, btn] {
                 if !h.is_invalid() {
                     let _ = SendMessageW(h, WM_SETFONT_MSG, WPARAM(font.0 as usize), LPARAM(1));
@@ -524,6 +532,36 @@ unsafe extern "system" fn chat_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_CTLCOLORSTATIC_MSG | WM_CTLCOLOREDIT_MSG => {
+            let hdc = windows::Win32::Graphics::Gdi::HDC(wparam.0 as *mut _);
+            let _ =
+                windows::Win32::Graphics::Gdi::SetBkColor(hdc, crate::helper::ui_theme::SURFACE);
+            let _ = windows::Win32::Graphics::Gdi::SetTextColor(
+                hdc,
+                crate::helper::ui_theme::TEXT_PRIMARY,
+            );
+            LRESULT(
+                windows::Win32::Graphics::Gdi::GetStockObject(
+                    windows::Win32::Graphics::Gdi::WHITE_BRUSH,
+                )
+                .0 as isize,
+            )
+        }
+        WM_DRAWITEM_MSG => {
+            let dis = &*(lparam.0 as *const windows::Win32::UI::Controls::DRAWITEMSTRUCT);
+            if dis.CtlID as isize == CTRL_ID_SEND {
+                let raw_font = CHAT_UI_FONT.load(Ordering::SeqCst);
+                let font = windows::Win32::Graphics::Gdi::HFONT(raw_font as *mut _);
+                crate::helper::ui_theme::draw_fluent_button(
+                    dis,
+                    "Wyślij",
+                    crate::helper::ui_theme::FluentBtnStyle::Primary,
+                    font,
+                );
+                return LRESULT(1);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
         WM_COMMAND => {
             let ctrl_id = (wparam.0 & 0xFFFF) as isize;
             let notify_code = ((wparam.0 >> 16) & 0xFFFF) as u32;

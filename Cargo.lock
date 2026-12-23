@@ -1923,6 +1923,7 @@ dependencies = [
  "mime_guess",
  "rand 0.8.8",
  "rcgen",
+ "reqwest",
  "rust-embed",
  "rustls",
  "serde",

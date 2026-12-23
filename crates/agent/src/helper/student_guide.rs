@@ -14,7 +14,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetForegroundWindow,
     GetMessageW, GetWindowTextW, KillTimer, PostMessageW, PostThreadMessageW, RegisterClassExW,
     SendMessageW, SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow,
-    TranslateMessage, BS_PUSHBUTTON, ES_AUTOHSCROLL, HWND_TOPMOST, LBS_NOTIFY, MSG, SWP_NOACTIVATE,
+    TranslateMessage, ES_AUTOHSCROLL, HWND_TOPMOST, LBS_NOTIFY, MSG, SWP_NOACTIVATE,
     SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
     WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_QUIT, WM_SETFONT, WM_TIMER, WNDCLASSEXW,
     WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU,
@@ -40,6 +40,10 @@ const IDC_GUIDE_POINT_BTN: isize = 3006;
 const IDC_GUIDE_STOP_BTN: isize = 3007;
 const IDC_GUIDE_STEP_LABEL: isize = 3008;
 const IDC_GUIDE_HINT_LABEL: isize = 3009;
+const BS_OWNERDRAW_STYLE: u32 = 0x000B;
+const WM_DRAWITEM_MSG: u32 = 0x002B;
+static GUIDE_UI_FONT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
+static GUIDE_BOLD_FONT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
 
 const EN_CHANGE: u16 = 0x0300;
 const LBN_SELCHANGE: u16 = 1;
@@ -474,6 +478,7 @@ fn run_guide_loop(state: Arc<GuideSharedState>, tid_tx: std::sync::mpsc::Sender<
     if let Ok(mut guard) = state.hwnd.lock() {
         *guard = Some(hwnd.0 as isize);
     }
+    crate::helper::ui_theme::apply_modern_window_chrome(hwnd, true);
 
     // SAFETY: Tworzenie kontrolek potomnych okna Pomocnika.
     unsafe {
@@ -509,6 +514,8 @@ fn run_guide_loop(state: Arc<GuideSharedState>, tid_tx: std::sync::mpsc::Sender<
             0,
             PCWSTR(to_wide("Segoe UI").as_ptr()),
         );
+        GUIDE_UI_FONT.store(ui_font.0 as isize, Ordering::SeqCst);
+        GUIDE_BOLD_FONT.store(bold_font.0 as isize, Ordering::SeqCst);
 
         let static_cls = to_wide("STATIC");
         let edit_cls = to_wide("EDIT");
@@ -588,7 +595,7 @@ fn run_guide_loop(state: Arc<GuideSharedState>, tid_tx: std::sync::mpsc::Sender<
             WS_CHILD
                 | WS_VISIBLE
                 | WS_TABSTOP
-                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_PUSHBUTTON as u32),
+                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_OWNERDRAW_STYLE),
             14,
             208,
             340,
@@ -658,7 +665,10 @@ fn run_guide_loop(state: Arc<GuideSharedState>, tid_tx: std::sync::mpsc::Sender<
             Default::default(),
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(to_wide("<- Wstecz").as_ptr()),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            WS_CHILD
+                | WS_VISIBLE
+                | WS_TABSTOP
+                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_OWNERDRAW_STYLE),
             14,
             354,
             80,
@@ -675,7 +685,10 @@ fn run_guide_loop(state: Arc<GuideSharedState>, tid_tx: std::sync::mpsc::Sender<
             Default::default(),
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(to_wide("Wskaż teraz").as_ptr()),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            WS_CHILD
+                | WS_VISIBLE
+                | WS_TABSTOP
+                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_OWNERDRAW_STYLE),
             100,
             354,
             92,
@@ -692,7 +705,10 @@ fn run_guide_loop(state: Arc<GuideSharedState>, tid_tx: std::sync::mpsc::Sender<
             Default::default(),
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(to_wide("Dalej ->").as_ptr()),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            WS_CHILD
+                | WS_VISIBLE
+                | WS_TABSTOP
+                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_OWNERDRAW_STYLE),
             198,
             354,
             80,
@@ -709,7 +725,10 @@ fn run_guide_loop(state: Arc<GuideSharedState>, tid_tx: std::sync::mpsc::Sender<
             Default::default(),
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(to_wide("Zakończ").as_ptr()),
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP,
+            WS_CHILD
+                | WS_VISIBLE
+                | WS_TABSTOP
+                | windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(BS_OWNERDRAW_STYLE),
             284,
             354,
             70,
@@ -1025,6 +1044,59 @@ unsafe extern "system" fn guide_wnd_proc(
                 }
             }
             LRESULT(0)
+        }
+        WM_DRAWITEM_MSG => {
+            let dis = &*(lparam.0 as *const windows::Win32::UI::Controls::DRAWITEMSTRUCT);
+            let ui_font = HFONT(GUIDE_UI_FONT.load(Ordering::SeqCst) as *mut _);
+            let bold_font = HFONT(GUIDE_BOLD_FONT.load(Ordering::SeqCst) as *mut _);
+            match dis.CtlID as isize {
+                IDC_GUIDE_START_BTN => {
+                    crate::helper::ui_theme::draw_fluent_button(
+                        dis,
+                        "Pokaż krok po kroku na ekranie",
+                        crate::helper::ui_theme::FluentBtnStyle::Primary,
+                        bold_font,
+                    );
+                    LRESULT(1)
+                }
+                IDC_GUIDE_PREV_BTN => {
+                    crate::helper::ui_theme::draw_fluent_button(
+                        dis,
+                        "<- Wstecz",
+                        crate::helper::ui_theme::FluentBtnStyle::Secondary,
+                        ui_font,
+                    );
+                    LRESULT(1)
+                }
+                IDC_GUIDE_POINT_BTN => {
+                    crate::helper::ui_theme::draw_fluent_button(
+                        dis,
+                        "Wskaż teraz",
+                        crate::helper::ui_theme::FluentBtnStyle::Secondary,
+                        ui_font,
+                    );
+                    LRESULT(1)
+                }
+                IDC_GUIDE_NEXT_BTN => {
+                    crate::helper::ui_theme::draw_fluent_button(
+                        dis,
+                        "Dalej ->",
+                        crate::helper::ui_theme::FluentBtnStyle::Secondary,
+                        ui_font,
+                    );
+                    LRESULT(1)
+                }
+                IDC_GUIDE_STOP_BTN => {
+                    crate::helper::ui_theme::draw_fluent_button(
+                        dis,
+                        "Zakończ",
+                        crate::helper::ui_theme::FluentBtnStyle::Danger,
+                        ui_font,
+                    );
+                    LRESULT(1)
+                }
+                _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+            }
         }
         WM_CTLCOLORSTATIC | WM_CTLCOLORBTN => {
             let hdc = HDC(wparam.0 as *mut _);

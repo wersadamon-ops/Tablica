@@ -28,7 +28,10 @@ function getOrCreateSlot(stationId: string): StationDecodeSlot {
   return slot;
 }
 
-export function resolveImageMime(mime?: string | null, format?: ImageFormat | string | null): string {
+export function resolveImageMime(
+  mime?: string | null,
+  format?: ImageFormat | string | null,
+): string {
   if (mime) return mime;
   const f = String(format ?? '').toLowerCase();
   if (f === 'web_p' || f === 'webp') return 'image/webp';

@@ -9,10 +9,10 @@ import {
 import { sendWsBinary } from '../net/wsTransport';
 import { els, state } from '../state/store';
 import {
-  packVoicePacket,
   type LaunchResponse,
   type LessonStepsResponse,
   type LessonTemplatesResponse,
+  packVoicePacket,
   type VoiceResponse,
   type WolResponse,
 } from '../types/protocol';
@@ -60,7 +60,7 @@ export function encodePcm16ToUlaw(sample: number): number {
     mask >>= 1;
   }
   const mantissa = (s >> (exponent + 3)) & 0x0f;
-  return (~(sign | (exponent << 4) | mantissa)) & 0xff;
+  return ~(sign | (exponent << 4) | mantissa) & 0xff;
 }
 
 export function getVoiceToggleState(): { active: boolean; receivingCount: number } {
@@ -363,7 +363,8 @@ export function syncDraftFromSnapshotSteps(): void {
   const cfg = state.snapshot.lesson_steps;
   const steps = Array.isArray(cfg.steps) && cfg.steps.length > 0 ? cfg.steps.slice() : [''];
   state.lessonDraft = {
-    title: typeof cfg.title === 'string' && cfg.title.trim() ? cfg.title : 'Instrukcja krok po kroku',
+    title:
+      typeof cfg.title === 'string' && cfg.title.trim() ? cfg.title : 'Instrukcja krok po kroku',
     steps,
     current_step: typeof cfg.current_step === 'number' ? cfg.current_step : null,
   };
@@ -462,7 +463,7 @@ export function renderLessonTemplatesSelect(): void {
   const templates = state.snapshot.lesson_templates ?? [];
   const prevValue = select.value;
 
-  select.innerHTML = '';
+  select.replaceChildren();
   const placeholder = document.createElement('option');
   placeholder.value = '';
   placeholder.textContent =
@@ -472,7 +473,9 @@ export function renderLessonTemplatesSelect(): void {
   for (const tpl of templates) {
     const opt = document.createElement('option');
     opt.value = tpl.id;
-    const suffix = tpl.timer_mins ? ` (${tpl.steps.length} kroków, ${tpl.timer_mins} min)` : ` (${tpl.steps.length} kroków)`;
+    const suffix = tpl.timer_mins
+      ? ` (${tpl.steps.length} kroków, ${tpl.timer_mins} min)`
+      : ` (${tpl.steps.length} kroków)`;
     opt.textContent = `${tpl.name}${suffix}`;
     select.appendChild(opt);
   }
@@ -594,7 +597,7 @@ export async function deleteSelectedTemplate(): Promise<void> {
 export function renderStepsEditor(): void {
   const container = els.stepsEditorList;
   if (!container) return;
-  container.innerHTML = '';
+  container.replaceChildren();
   const steps = state.lessonDraft.steps;
 
   steps.forEach((txt, idx) => {

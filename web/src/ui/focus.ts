@@ -1,29 +1,19 @@
-import {
-  apiGet,
-  apiPost,
-  decodeBase64ToBytes,
-  getStationName,
-  showToast,
-} from '../net/http';
+import { apiGet, apiPost, decodeBase64ToBytes, getStationName, showToast } from '../net/http';
 import { sendWs } from '../net/wsTransport';
-import { els, state, type FocusRenderItem } from '../state/store';
+import { els, type FocusRenderItem, state } from '../state/store';
 import {
-  parseTeacherBinaryFrame,
   type ChatHistoryResponse,
   type ChatMessage,
   type ChatReadResponse,
   type ImageFormat,
   type InputEvent,
+  parseTeacherBinaryFrame,
   type ScreenArrow,
   type TeacherWsEvent,
   type UpdateStage,
 } from '../types/protocol';
 import { applyTdt1TileBatch } from '../video/tileDelta';
-import {
-  enqueueGridFrame,
-  getLatestGridFrameBlob,
-  resolveImageMime,
-} from './gridCanvas';
+import { enqueueGridFrame, getLatestGridFrameBlob, resolveImageMime } from './gridCanvas';
 
 interface FocusHooks {
   onOtaTableRefresh?: () => void;
@@ -182,8 +172,7 @@ export function handleBinaryScreenFrame(buffer: ArrayBuffer): void {
     return;
   }
 
-  const gridAllowed =
-    state.livePreviewEnabled && !state.bgStreamPaused && !els.dialogFocus?.open;
+  const gridAllowed = state.livePreviewEnabled && !state.bgStreamPaused && !els.dialogFocus?.open;
   if (!isFocusTarget && !gridAllowed) {
     return;
   }
@@ -266,9 +255,7 @@ export function pushStationTerminalLine(stationId: string, text: string, cssClas
   }
 }
 
-export function handleShellOutput(
-  msg: Extract<TeacherWsEvent, { type: 'shell_output' }>,
-): void {
+export function handleShellOutput(msg: Extract<TeacherWsEvent, { type: 'shell_output' }>): void {
   const stationId = msg.station_id || '?';
   const stationName = getStationName(stationId);
   const stream = msg.stream === 'stderr' ? 'stderr' : 'stdout';
@@ -361,9 +348,7 @@ export function translateOtaStage(stage: UpdateStage | string): string {
   }
 }
 
-export function handleUpdateStatus(
-  msg: Extract<TeacherWsEvent, { type: 'update_status' }>,
-): void {
+export function handleUpdateStatus(msg: Extract<TeacherWsEvent, { type: 'update_status' }>): void {
   state.otaStatuses.set(msg.station_id, {
     version: msg.version || '—',
     stage: msg.stage || '—',
@@ -390,11 +375,7 @@ export function handleUpdateStatus(
 
 /* --- Focus Modal + Zdalne sterowanie + Mini-terminal --- */
 
-export function openFocusModal(
-  stationId: string,
-  focusTerminal = false,
-  openChat = false,
-): void {
+export function openFocusModal(stationId: string, focusTerminal = false, openChat = false): void {
   state.focusStationId = stationId;
   state.remoteControlEnabled = false;
   state.arrowModeEnabled = false;
@@ -411,6 +392,12 @@ export function openFocusModal(
   clearFocusArrowOverlay();
 
   updateFocusFullscreenUi();
+  setFocusZoom1x1(false);
+  if (els.focusMetricsBar) els.focusMetricsBar.hidden = true;
+  if (els.btnFocusInfoToggle) {
+    els.btnFocusInfoToggle.setAttribute('aria-pressed', 'false');
+    els.btnFocusInfoToggle.classList.remove('is-active');
+  }
   updateFocusModalHeaderAndMetrics();
   clearFocusCanvas();
 
@@ -420,7 +407,7 @@ export function openFocusModal(
   void loadFocusChatHistory(stationId, shouldOpenChat);
 
   if (els.focusTermOutput) {
-    els.focusTermOutput.innerHTML = '';
+    els.focusTermOutput.replaceChildren();
     const logs = state.terminalLogs.get(stationId) ?? [];
     if (logs.length === 0) {
       appendConsoleLine(
@@ -452,8 +439,87 @@ export function openFocusModal(
     });
   }
 
+  const termDetails = els.focusTerminalDetails as HTMLDetailsElement | null;
+  if (termDetails) {
+    termDetails.hidden = !focusTerminal;
+    termDetails.open = focusTerminal;
+  }
+  if (els.btnFocusTerminalToggle) {
+    els.btnFocusTerminalToggle.setAttribute('aria-pressed', focusTerminal ? 'true' : 'false');
+    els.btnFocusTerminalToggle.classList.toggle('is-active', focusTerminal);
+  }
   if (focusTerminal && els.focusTermInput) {
     requestAnimationFrame(() => els.focusTermInput?.focus());
+  }
+}
+
+export function setFocusZoom1x1(enabled: boolean): void {
+  const next = Boolean(enabled);
+  state.focusZoom1x1 = next;
+  els.focusScreenStage?.classList.toggle('is-zoom-1x1', next);
+  if (els.btnFocusZoom) {
+    els.btnFocusZoom.setAttribute('aria-pressed', next ? 'true' : 'false');
+    els.btnFocusZoom.classList.toggle('is-active', next);
+    els.btnFocusZoom.title = next ? 'Powrót do widoku Dopasuj' : 'Przełącz podgląd: Dopasuj / 1:1';
+    const zoomIn = els.btnFocusZoom.querySelector<HTMLElement>('.icon-zoom-in');
+    const zoomOut = els.btnFocusZoom.querySelector<HTMLElement>('.icon-zoom-out');
+    if (zoomIn) zoomIn.hidden = next;
+    if (zoomOut) zoomOut.hidden = !next;
+  }
+}
+
+export function toggleFocusInfoBar(): void {
+  const bar = els.focusMetricsBar;
+  if (!bar) return;
+  const nextShow = bar.hidden;
+  bar.hidden = !nextShow;
+  if (els.btnFocusInfoToggle) {
+    els.btnFocusInfoToggle.setAttribute('aria-pressed', nextShow ? 'true' : 'false');
+    els.btnFocusInfoToggle.classList.toggle('is-active', nextShow);
+  }
+}
+
+export function toggleFocusTerminal(): void {
+  const term = els.focusTerminalDetails as HTMLDetailsElement | null;
+  if (!term) return;
+  const nextShow = term.hidden;
+  term.hidden = !nextShow;
+  term.open = nextShow;
+  if (els.btnFocusTerminalToggle) {
+    els.btnFocusTerminalToggle.setAttribute('aria-pressed', nextShow ? 'true' : 'false');
+    els.btnFocusTerminalToggle.classList.toggle('is-active', nextShow);
+  }
+  if (nextShow && els.focusTermInput) {
+    requestAnimationFrame(() => els.focusTermInput?.focus());
+  }
+}
+
+export function navigateFocusStation(delta: -1 | 1): void {
+  const online = state.snapshot.stations.filter((s) => s.online);
+  if (online.length <= 1) return;
+  const idx = online.findIndex((s) => s.id === state.focusStationId);
+  const nextIdx = idx < 0 ? 0 : (idx + delta + online.length) % online.length;
+  const target = online[nextIdx];
+  if (target && target.id !== state.focusStationId) {
+    openFocusModal(target.id, false, false);
+  }
+}
+
+export async function handleFocusNextRaisedHand(
+  lowerHandFn: (stationId: string) => Promise<void>,
+): Promise<void> {
+  const currentId = state.focusStationId;
+  const current = state.snapshot.stations.find((s) => s.id === currentId);
+  if (current?.hand_raised && currentId) {
+    await lowerHandFn(currentId);
+  }
+  const next = state.snapshot.stations
+    .filter((s) => s.online && s.hand_raised && s.id !== currentId)
+    .sort((a, b) => (a.hand_raised_at_ms || 0) - (b.hand_raised_at_ms || 0))[0];
+  if (next) {
+    openFocusModal(next.id, false, false);
+  } else {
+    updateFocusModalHeaderAndMetrics();
   }
 }
 
@@ -465,15 +531,41 @@ export function updateFocusModalHeaderAndMetrics(): void {
   if (els.focusTitle) els.focusTitle.textContent = st.name || st.id;
   if (els.focusFsTitle) els.focusFsTitle.textContent = st.name || st.id;
   if (els.focusSubtitle) {
-    els.focusSubtitle.textContent = [
-      st.hostname || '—',
-      st.ip || '—',
+    const winTitle = st.active_window?.trim() || '';
+    const statusText = st.online ? 'ONLINE' : 'OFFLINE';
+    els.focusSubtitle.textContent = [statusText, winTitle || st.hostname || st.ip || '']
+      .filter(Boolean)
+      .join(' • ');
+    els.focusSubtitle.title = [
+      st.hostname || '',
+      st.ip || '',
       st.mac_addr ? `MAC ${st.mac_addr}` : '',
       st.agent_version ? `agent v${st.agent_version}` : '',
-      st.online ? 'ONLINE' : 'OFFLINE',
+      statusText,
     ]
       .filter(Boolean)
       .join(' • ');
+  }
+
+  const onlineCount = state.snapshot.stations.filter((s) => s.online).length;
+  if (els.btnFocusPrev) els.btnFocusPrev.disabled = onlineCount <= 1;
+  if (els.btnFocusNext) els.btnFocusNext.disabled = onlineCount <= 1;
+
+  if (els.btnFocusNextHand) {
+    const otherRaisedCount = state.snapshot.stations.filter(
+      (s) => s.online && s.hand_raised && s.id !== st.id,
+    ).length;
+    const showNextHand = Boolean(st.hand_raised) || otherRaisedCount > 0;
+    els.btnFocusNextHand.hidden = !showNextHand;
+    if (els.focusNextHandLabel) {
+      if (st.hand_raised && otherRaisedCount > 0) {
+        els.focusNextHandLabel.textContent = `Opuść i następny (${otherRaisedCount})`;
+      } else if (st.hand_raised) {
+        els.focusNextHandLabel.textContent = 'Opuść rękę';
+      } else {
+        els.focusNextHandLabel.textContent = `Następna ręka (${otherRaisedCount})`;
+      }
+    }
   }
 
   if (els.focusMetricWindow) els.focusMetricWindow.textContent = st.active_window || '—';
@@ -715,7 +807,7 @@ export function setArrowModeActive(enabled: boolean): void {
 
 export function clearFocusArrowOverlay(): void {
   if (!els.focusArrowOverlay) return;
-  els.focusArrowOverlay.innerHTML = '';
+  els.focusArrowOverlay.replaceChildren();
   els.focusArrowOverlay.setAttribute('hidden', '');
 }
 
@@ -835,10 +927,7 @@ export function updateFocusChatBadge(stationId: string | null): void {
   els.focusChatBadge.hidden = unread <= 0;
 }
 
-export async function loadFocusChatHistory(
-  stationId: string,
-  markRead = false,
-): Promise<void> {
+export async function loadFocusChatHistory(stationId: string, markRead = false): Promise<void> {
   if (!stationId) return;
   updateFocusChatBadge(stationId);
   try {
@@ -861,7 +950,7 @@ export function renderFocusChatMessages(): void {
   const box = els.focusChatMessages;
   if (!box || !state.focusStationId) return;
   const list = state.chatThreads.get(state.focusStationId) ?? [];
-  box.innerHTML = '';
+  box.replaceChildren();
   if (list.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'focus-chat-empty';

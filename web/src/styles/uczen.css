@@ -1,37 +1,28 @@
-:root {
-  --bg: #f4f6fa;
-  --surface: #ffffff;
-  --surface-soft: #f8fafc;
-  --border: #e2e8f0;
-  --text: #0f172a;
-  --text-muted: #475569;
-  --primary: #2563eb;
-  --primary-soft: #eff6ff;
-  --success: #16a34a;
-  --success-hover: #15803d;
-  --danger: #dc2626;
-  --danger-soft: #fef2f2;
-  --warn: #d97706;
-  --shadow-sm: 0 2px 8px rgba(15, 23, 42, 0.06);
-  --shadow-lg: 0 20px 50px rgba(15, 23, 42, 0.18);
-  font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
-}
-
-* {
-  box-sizing: border-box;
-}
+/* ============================================================================
+ * Tablica v7.0 — Student Visual Aid Stylesheet (OKLCH Light & Dark)
+ * ============================================================================ */
 
 body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--text);
-  min-height: 100vh;
+  background-image:
+    radial-gradient(
+      ellipse 70% 45% at 25% -10%,
+      color-mix(in oklab, var(--success) 13%, transparent),
+      transparent 62%
+    ),
+    radial-gradient(
+      ellipse 55% 38% at 85% -8%,
+      color-mix(in oklab, #14b8a6 10%, transparent),
+      transparent 60%
+    ),
+    radial-gradient(circle, var(--dot-grid) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 22px 22px;
+  background-attachment: fixed;
 }
 
 .aid-shell {
-  max-width: 1040px;
+  max-width: 1060px;
   margin: 0 auto;
-  padding: 24px 20px 40px;
+  padding: 24px 20px 44px;
 }
 
 .aid-header {
@@ -42,9 +33,9 @@ body {
   gap: 16px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 16px;
-  padding: 18px 22px;
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--radius-xl);
+  padding: 16px 20px;
+  box-shadow: var(--shadow-card);
 }
 
 .aid-brand {
@@ -53,60 +44,80 @@ body {
   gap: 14px;
 }
 
+.aid-logo {
+  border-radius: 11px;
+  flex-shrink: 0;
+}
+
 .aid-brand h1 {
   margin: 0;
-  font-size: 1.35rem;
+  font-size: 20px;
   font-weight: 700;
+  letter-spacing: -0.02em;
 }
 
 .aid-subtitle {
-  margin: 3px 0 0;
-  color: var(--text-muted);
-  font-size: 0.92rem;
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: 13.5px;
 }
 
 .aid-status-group {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
 }
 
 .aid-pill {
   display: inline-flex;
   align-items: center;
-  gap: 8px;
-  padding: 7px 14px;
-  border-radius: 999px;
+  gap: 7px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border);
-  background: var(--surface-soft);
-  color: var(--text);
-  font-size: 0.85rem;
+  background: var(--surface-subtle);
+  color: var(--fg);
+  font-family: inherit;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
 .aid-pill.is-program {
-  background: var(--primary-soft);
-  border-color: #bfdbfe;
-  color: #1d4ed8;
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success-text);
   cursor: default;
 }
 
+.aid-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--border);
+  background: var(--surface-subtle);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.aid-icon-btn:hover {
+  background: var(--surface-hover);
+}
+
 .aid-dot {
-  width: 9px;
-  height: 9px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: #94a3b8;
+  background: var(--fg-muted);
 }
 
-.aid-pill.is-online .aid-dot {
-  background: var(--success);
-}
-
-.aid-pill.is-offline .aid-dot {
-  background: var(--warn);
-}
+.aid-pill.is-online .aid-dot { background: var(--success); }
+.aid-pill.is-offline .aid-dot { background: var(--warn); }
 
 .aid-station-bar {
   margin-top: 14px;
@@ -116,25 +127,26 @@ body {
   gap: 10px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 10px 16px;
 }
 
 .aid-station-label {
-  font-size: 0.88rem;
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-muted);
+  color: var(--fg-secondary);
 }
 
 .aid-station-input {
   flex: 1 1 240px;
   max-width: 340px;
   padding: 7px 12px;
-  border-radius: 8px;
-  border: 1px solid #cbd5e1;
-  font-size: 0.92rem;
-  color: var(--text);
-  background: #fff;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
+  font-family: inherit;
+  font-size: 13.5px;
+  color: var(--fg);
+  background: var(--surface-subtle);
 }
 
 .aid-main {
@@ -143,7 +155,7 @@ body {
 
 .aid-tiles-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
   gap: 16px;
 }
 
@@ -153,62 +165,78 @@ body {
   align-items: flex-start;
   gap: 12px;
   padding: 22px;
-  border-radius: 16px;
+  border-radius: var(--radius-xl);
   border: 1px solid var(--border);
   background: var(--surface);
-  color: var(--text);
+  color: var(--fg);
+  font-family: inherit;
   text-align: left;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
+  box-shadow: var(--shadow-card);
+  transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 
 .aid-tile:hover {
   transform: translateY(-2px);
-  border-color: var(--primary);
-  box-shadow: 0 10px 24px rgba(37, 99, 235, 0.12);
-}
-
-.aid-tile:focus-visible {
-  outline: 3px solid #93c5fd;
-  outline-offset: 2px;
+  border-color: var(--accent);
+  box-shadow: var(--shadow-card-hover);
 }
 
 .aid-tile-icon {
   width: 48px;
   height: 48px;
-  border-radius: 12px;
-  background: var(--primary-soft);
-  color: var(--primary);
+  border-radius: 13px;
+  background: var(--accent-soft);
+  color: var(--accent);
   display: grid;
   place-items: center;
-  font-size: 1.5rem;
-  font-weight: 700;
+}
+
+.aid-tile.is-tone-emerald .aid-tile-icon {
+  background: var(--success-soft);
+  color: var(--success-text);
+}
+
+.aid-tile.is-tone-purple .aid-tile-icon {
+  background: var(--purple-soft);
+  color: var(--purple-text);
+}
+
+.aid-tile.is-tone-amber .aid-tile-icon {
+  background: var(--warn-soft);
+  color: var(--warn-text);
+}
+
+.aid-tile.is-tone-rose .aid-tile-icon {
+  background: var(--danger-soft);
+  color: var(--danger-text);
 }
 
 .aid-tile-title {
-  font-size: 1.1rem;
+  font-size: 17px;
   font-weight: 700;
   margin: 0;
+  letter-spacing: -0.015em;
 }
 
 .aid-tile-desc {
-  font-size: 0.88rem;
-  color: var(--text-muted);
+  font-size: 13.5px;
+  color: var(--fg-muted);
   margin: 0;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .aid-tile-shortcut {
   margin-top: auto;
   display: inline-block;
   padding: 4px 10px;
-  border-radius: 999px;
-  background: var(--surface-soft);
+  border-radius: var(--radius-pill);
+  background: var(--surface-subtle);
   border: 1px solid var(--border);
-  font-size: 0.78rem;
-  font-weight: 700;
-  color: #334155;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg-secondary);
 }
 
 .aid-dialog {
@@ -217,18 +245,14 @@ body {
   background: transparent;
   max-width: 720px;
   width: calc(100% - 24px);
-  border-radius: 18px;
-  box-shadow: var(--shadow-lg);
-}
-
-.aid-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(2px);
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-dialog);
 }
 
 .aid-dialog-card {
   background: var(--surface);
-  border-radius: 18px;
+  color: var(--fg);
+  border-radius: var(--radius-xl);
   border: 1px solid var(--border);
   padding: 24px;
   display: flex;
@@ -246,47 +270,56 @@ body {
 .aid-dialog-badge {
   display: inline-block;
   padding: 3px 10px;
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: #1d4ed8;
-  font-size: 0.76rem;
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+  font-family: var(--font-mono);
+  font-size: 11.5px;
   font-weight: 700;
   margin-bottom: 6px;
 }
 
 .aid-dialog-head h2 {
   margin: 0;
-  font-size: 1.3rem;
+  font-size: 20px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .aid-close-btn {
   width: 34px;
   height: 34px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: var(--surface-soft);
-  font-size: 1.25rem;
-  line-height: 1;
+  background: var(--surface-subtle);
   cursor: pointer;
-  color: var(--text-muted);
+  color: var(--fg-secondary);
+  display: grid;
+  place-items: center;
+}
+
+.aid-close-btn:hover {
+  background: var(--surface-hover);
+  color: var(--fg);
 }
 
 .aid-dialog-instruction {
   margin: 0;
-  font-size: 1rem;
+  font-size: 15px;
   line-height: 1.5;
-  color: var(--text);
-  background: var(--surface-soft);
+  background: var(--surface-subtle);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 12px 16px;
+  border-radius: var(--radius-md);
+  padding: 13px 16px;
 }
 
 .aid-keyboard-wrap {
-  background: #f8fafc;
+  background: var(--surface-subtle);
   border: 1px solid var(--border);
-  border-radius: 14px;
-  padding: 12px;
+  border-radius: var(--radius-lg);
+  padding: 14px;
 }
 
 .aid-keyboard-svg {
@@ -296,14 +329,14 @@ body {
 }
 
 .kbd-key-rect {
-  fill: #ffffff;
-  stroke: #cbd5e1;
-  stroke-width: 1.5;
+  fill: var(--surface);
+  stroke: var(--border-strong);
+  stroke-width: 1.4;
 }
 
 .kbd-key-label {
-  fill: #334155;
-  font-family: 'Segoe UI', system-ui, sans-serif;
+  fill: var(--fg-secondary);
+  font-family: var(--font-sans);
   font-size: 11px;
   font-weight: 600;
   text-anchor: middle;
@@ -312,10 +345,10 @@ body {
 }
 
 .kbd-key.is-highlighted .kbd-key-rect {
-  fill: #ef4444;
-  stroke: #b91c1c;
+  fill: var(--accent);
+  stroke: var(--accent-hover);
   stroke-width: 2;
-  animation: kbdPulse 1.1s ease-in-out infinite;
+  animation: kbdPulse 1.2s ease-in-out infinite;
 }
 
 .kbd-key.is-highlighted .kbd-key-label {
@@ -325,22 +358,20 @@ body {
 
 @keyframes kbdPulse {
   0%, 100% {
-    fill: #ef4444;
-    filter: drop-shadow(0 0 0 rgba(239, 68, 68, 0.2));
+    filter: drop-shadow(0 0 0 transparent);
   }
   50% {
-    fill: #dc2626;
-    filter: drop-shadow(0 0 8px rgba(239, 68, 68, 0.75));
+    filter: drop-shadow(0 0 7px color-mix(in oklab, var(--accent) 65%, transparent));
   }
 }
 
 .aid-assistant-hint {
   margin: 0;
-  font-size: 0.85rem;
-  color: #92400e;
-  background: #fffbeb;
-  border: 1px solid #fde68a;
-  border-radius: 10px;
+  font-size: 13px;
+  color: var(--warn-text);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius-sm);
   padding: 9px 12px;
 }
 
@@ -348,18 +379,21 @@ body {
   display: flex;
   flex-wrap: wrap;
   justify-content: flex-end;
-  gap: 12px;
-  margin-top: 4px;
+  gap: 10px;
 }
 
 .aid-btn {
-  padding: 11px 18px;
-  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: var(--radius-pill);
   border: none;
-  font-size: 0.95rem;
-  font-weight: 700;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
   cursor: pointer;
-  transition: opacity 0.15s ease, background 0.15s ease;
 }
 
 .aid-btn:disabled {
@@ -369,20 +403,12 @@ body {
 
 .aid-btn-success {
   background: var(--success);
-  color: #fff;
-}
-
-.aid-btn-success:hover:not(:disabled) {
-  background: var(--success-hover);
+  color: #ffffff;
 }
 
 .aid-btn-expert {
   background: var(--danger);
-  color: #fff;
-}
-
-.aid-btn-expert:hover:not(:disabled) {
-  background: #b91c1c;
+  color: #ffffff;
 }
 
 .aid-toast-region {
@@ -396,19 +422,19 @@ body {
 }
 
 .aid-toast {
-  background: #0f172a;
-  color: #fff;
+  background: oklch(0.18 0.015 260);
+  color: #f8fafc;
   padding: 11px 16px;
-  border-radius: 10px;
-  font-size: 0.9rem;
-  font-weight: 600;
-  box-shadow: 0 10px 25px rgba(15, 23, 42, 0.25);
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
+  font-weight: 500;
+  box-shadow: var(--shadow-pop);
 }
 
 .aid-toast.is-success {
-  background: #15803d;
+  background: var(--success);
 }
 
 .aid-toast.is-error {
-  background: #b91c1c;
+  background: var(--danger);
 }

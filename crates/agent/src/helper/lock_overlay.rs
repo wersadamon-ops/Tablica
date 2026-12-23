@@ -31,6 +31,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 pub const DEFAULT_LOCK_HEADLINE: &str = "Pauza na chwilę — spójrz na tablicę";
 
+fn format_lock_clock(hour: u32, minute: u32) -> String {
+    format!("{:02}:{:02}", hour % 24, minute % 60)
+}
+
+fn current_lock_clock_text() -> String {
+    use chrono::Timelike;
+    let now = chrono::Local::now();
+    format_lock_clock(now.hour(), now.minute())
+}
+
 fn resolve_lock_headline(raw_msg: &str) -> String {
     let trimmed = raw_msg.trim();
     if trimmed.is_empty() {
@@ -152,7 +162,7 @@ impl OverlayGdiCache {
                 let _ = DeleteObject(HGDIOBJ(self.lock_headline_font.0));
                 self.lock_headline_font = HFONT::default();
             }
-            let face: Vec<u16> = "Bahnschrift SemiBold Condensed\0".encode_utf16().collect();
+            let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
             self.lock_headline_font = CreateFontW(
                 -clamped_px,
                 0,
@@ -1082,25 +1092,50 @@ unsafe fn paint_overlay(hwnd: HWND) {
             DrawTextW(target_dc, &mut wait_sub, &mut sub_rect, DT_CENTER);
         }
 
-        // Kompaktowa górna etykieta statusu w trybie Demo
-        let pill_w = 320.min((canvas_w - 32).max(1));
+        // Zaokrąglona pigułka statusu w trybie Demo (bez CAPS LOCK-a)
+        let pill_w = 340.min((canvas_w - 32).max(1));
         let pill_x = (canvas_w - pill_w) / 2;
         let pill_rect = RECT {
             left: pill_x,
-            top: 6,
+            top: 8,
             right: pill_x + pill_w,
-            bottom: 30,
+            bottom: 36,
         };
-        let pill_brush = CreateSolidBrush(COLORREF(0x00D8_4E1D)); // Błękit #1D4ED8 (BGR)
-        let _ = FillRect(target_dc, &pill_rect, pill_brush);
-        let _ = DeleteObject(HGDIOBJ(pill_brush.0));
+        crate::helper::ui_theme::draw_round_rect(
+            target_dc,
+            pill_rect,
+            18,
+            crate::helper::ui_theme::rgb(30, 41, 59),
+            crate::helper::ui_theme::PRIMARY,
+            1,
+        );
+        // Szmaragdowa kropka „Na żywo”
+        let dot_rc = RECT {
+            left: pill_rect.left + 14,
+            top: pill_rect.top + 10,
+            right: pill_rect.left + 22,
+            bottom: pill_rect.top + 18,
+        };
+        crate::helper::ui_theme::draw_round_rect(
+            target_dc,
+            dot_rc,
+            8,
+            crate::helper::ui_theme::rgb(52, 211, 153),
+            crate::helper::ui_theme::rgb(52, 211, 153),
+            1,
+        );
 
         SelectObject(target_dc, HGDIOBJ(badge_font.0));
         SetTextColor(target_dc, COLORREF(0x00FF_FFFF));
-        let mut pill_u16: Vec<u16> = "POKAZ EKRANU NAUCZYCIELA — NA ŻYWO"
+        let mut pill_u16: Vec<u16> = "Pokaz ekranu nauczyciela · Na żywo"
             .encode_utf16()
             .collect();
-        let mut pill_text_rect = pill_rect;
+        let mut pill_text_rect = RECT {
+            left: pill_rect.left + 24,
+            top: pill_rect.top + 5,
+            right: pill_rect.right - 10,
+            bottom: pill_rect.bottom - 2,
+        };
         DrawTextW(
             target_dc,
             &mut pill_u16,
@@ -1208,6 +1243,26 @@ unsafe fn paint_overlay(hwnd: HWND) {
         };
         DrawTextW(target_dc, &mut headline_u16, &mut headline_rect, draw_flags);
 
+        let clock_top = headline_bottom + 14;
+        let clock_bottom = clock_top + 34;
+        if clock_bottom < (canvas_h - 54).max(0) {
+            SelectObject(target_dc, HGDIOBJ(body_font.0));
+            SetTextColor(target_dc, COLORREF(0x00D8_C8B8));
+            let mut clock_rect = RECT {
+                left: 24,
+                top: clock_top,
+                right: (canvas_w - 24).max(160),
+                bottom: clock_bottom,
+            };
+            let mut clock_u16: Vec<u16> = current_lock_clock_text().encode_utf16().collect();
+            DrawTextW(
+                target_dc,
+                &mut clock_u16,
+                &mut clock_rect,
+                DT_CENTER | DT_SINGLELINE,
+            );
+        }
+
         SelectObject(target_dc, HGDIOBJ(footer_font.0));
         if pin_open {
             let stars = "*".repeat(pin_len);
@@ -1277,49 +1332,12 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 }
 
 #[inline]
-fn dist_pt_seg(px: f32, py: f32, ax: f32, ay: f32, bx: f32, by: f32) -> f32 {
-    let abx = bx - ax;
-    let aby = by - ay;
-    let len_sq = abx * abx + aby * aby;
-    if len_sq <= 1e-8 {
-        return ((px - ax).powi(2) + (py - ay).powi(2)).sqrt();
-    }
-    let t = (((px - ax) * abx + (py - ay) * aby) / len_sq).clamp(0.0, 1.0);
-    let qx = ax + t * abx;
-    let qy = ay + t * aby;
-    ((px - qx).powi(2) + (py - qy).powi(2)).sqrt()
-}
-
-#[inline]
 fn sd_rounded_box(px: f32, py: f32, cx: f32, cy: f32, hw: f32, hh: f32, rad: f32) -> f32 {
     let qx = (px - cx).abs() - (hw - rad);
     let qy = (py - cy).abs() - (hh - rad);
     let ox = qx.max(0.0);
     let oy = qy.max(0.0);
     (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - rad
-}
-
-#[inline]
-fn point_in_tri(px: f32, py: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> bool {
-    let d1 = (px - b.0) * (a.1 - b.1) - (a.0 - b.0) * (py - b.1);
-    let d2 = (px - c.0) * (b.1 - c.1) - (b.0 - c.0) * (py - c.1);
-    let d3 = (px - a.0) * (c.1 - a.1) - (c.0 - a.0) * (py - a.1);
-    let has_neg = (d1 < 0.0) || (d2 < 0.0) || (d3 < 0.0);
-    let has_pos = (d1 > 0.0) || (d2 > 0.0) || (d3 > 0.0);
-    !(has_neg && has_pos)
-}
-
-#[inline]
-fn sd_triangle(px: f32, py: f32, a: (f32, f32), b: (f32, f32), c: (f32, f32)) -> f32 {
-    let d_ab = dist_pt_seg(px, py, a.0, a.1, b.0, b.1);
-    let d_bc = dist_pt_seg(px, py, b.0, b.1, c.0, c.1);
-    let d_ca = dist_pt_seg(px, py, c.0, c.1, a.0, a.1);
-    let d_edge = d_ab.min(d_bc).min(d_ca);
-    if point_in_tri(px, py, a, b, c) {
-        -d_edge
-    } else {
-        d_edge
-    }
 }
 
 #[inline]
@@ -1341,157 +1359,64 @@ fn blend_rgba(dst: &mut [f32; 4], r: f32, g: f32, b: f32, a: f32) {
 
 fn sample_pause_hud_emblem_rgba(u: f32, v: f32) -> [f32; 4] {
     let mut col = [0.0_f32; 4];
-    let dx = u - 0.5;
-    let dy = v - 0.5;
-    let r = (dx * dx + dy * dy).sqrt();
-    let ang = dy.atan2(dx);
-    let card_gap = 0.11_f32;
-    let near_cardinal = ang.abs() < card_gap
-        || (ang.abs() - std::f32::consts::FRAC_PI_2).abs() < card_gap
-        || (std::f32::consts::PI - ang.abs()) < card_gap;
 
-    // 1. Delikatna półprzezroczysta tarcza wewnętrzna
-    if r < 0.352 {
-        let edge = 1.0 - smoothstep(0.344, 0.352, r);
-        let core = (1.0 - (r / 0.352)).powi(2);
+    // 1. Miękka poświata indygo wokół zaokrąglonej tarczy (squircle)
+    let d_card = sd_rounded_box(u, v, 0.500, 0.500, 0.300, 0.300, 0.095);
+    if d_card > 0.0 && d_card <= 0.14 {
+        let glow = (-((d_card / 0.055).powi(2))).exp() * 0.28;
+        blend_rgba(&mut col, 79.0, 70.0, 229.0, glow);
+    }
+
+    // 2. Szklana tarcza squircle spójna z nowym logo Tablica v7.0
+    if d_card <= 0.004 {
+        let cov = 1.0 - smoothstep(-0.002, 0.003, d_card);
+        let top_t = (1.0 - ((v - 0.20) / 0.60)).clamp(0.0, 1.0);
+        let r_bg = 30.0 + 18.0 * top_t;
+        let g_bg = 41.0 + 22.0 * top_t;
+        let b_bg = 72.0 + 38.0 * top_t;
+        blend_rgba(&mut col, r_bg, g_bg, b_bg, 0.86 * cov);
+    }
+
+    // 3. Cienka świetlista krawędź tarczy
+    let d_border = d_card.abs();
+    if d_border <= 0.006 {
+        let cov = 1.0 - smoothstep(0.001, 0.0055, d_border);
+        let top_hi = (1.0 - ((v - 0.20) / 0.55)).clamp(0.0, 1.0);
         blend_rgba(
             &mut col,
-            24.0 + 18.0 * core,
-            40.0 + 26.0 * core,
-            56.0 + 34.0 * core,
-            (0.24 + 0.14 * core) * edge,
+            148.0 + 70.0 * top_hi,
+            163.0 + 65.0 * top_hi,
+            232.0 + 20.0 * top_hi,
+            (0.32 + 0.34 * top_hi) * cov,
         );
     }
 
-    // 2. Zewnętrzny cienki pierścień kompasu z przerwami przy 4 kierunkach
-    let d_outer = (r - 0.428).abs();
-    if d_outer <= 0.0045 && !near_cardinal {
-        let a = 1.0 - smoothstep(0.0014, 0.0036, d_outer);
-        blend_rgba(&mut col, 118.0, 152.0, 180.0, 0.58 * a);
+    // 4. Dyskretny szmaragdowy punkt statusu w prawym górnym rogu tarczy
+    let dx_dot = u - 0.71;
+    let dy_dot = v - 0.29;
+    let d_dot = (dx_dot * dx_dot + dy_dot * dy_dot).sqrt() - 0.024;
+    if d_dot <= 0.003 {
+        let cov = 1.0 - smoothstep(-0.002, 0.0025, d_dot);
+        blend_rgba(&mut col, 52.0, 211.0, 153.0, 0.96 * cov);
     }
 
-    // 4 ukośne znaczniki kalibracyjne na zewnętrznym pierścieniu (+/-45°, +/-135°)
-    let diag_ang = ((ang.abs() - std::f32::consts::FRAC_PI_4).abs())
-        .min((ang.abs() - 3.0 * std::f32::consts::FRAC_PI_4).abs());
-    if diag_ang <= 0.028 {
-        let radial_dist = diag_ang * r;
-        if (0.428..=0.453).contains(&r) && radial_dist <= 0.0022 {
-            let a = 1.0 - smoothstep(0.0008, 0.0022, radial_dist);
-            blend_rgba(&mut col, 130.0, 166.0, 194.0, 0.62 * a);
-        }
-        if (r - 0.452).abs() <= 0.0022 && radial_dist <= 0.011 {
-            let a = 1.0 - smoothstep(0.0008, 0.0022, (r - 0.452).abs());
-            blend_rgba(&mut col, 130.0, 166.0, 194.0, 0.56 * a);
-        }
-    }
-
-    // 3. Cztery kierunkowe trójkąty kompasu (N jasny lodowobłękitny, S/E/W stalowe)
-    let tris = [
-        (
-            (0.500, 0.016),
-            (0.484, 0.048),
-            (0.516, 0.048),
-            [232.0, 244.0, 254.0, 0.98],
-        ),
-        (
-            (0.500, 0.984),
-            (0.487, 0.953),
-            (0.513, 0.953),
-            [138.0, 174.0, 202.0, 0.88],
-        ),
-        (
-            (0.016, 0.500),
-            (0.047, 0.487),
-            (0.047, 0.513),
-            [138.0, 174.0, 202.0, 0.88],
-        ),
-        (
-            (0.984, 0.500),
-            (0.953, 0.487),
-            (0.953, 0.513),
-            [138.0, 174.0, 202.0, 0.88],
-        ),
-    ];
-    for (a, b, c, rgba) in tris {
-        let d_tri = sd_triangle(u, v, a, b, c);
-        if d_tri <= 0.0025 {
-            let cov = 1.0 - smoothstep(-0.0012, 0.0018, d_tri);
-            blend_rgba(&mut col, rgba[0], rgba[1], rgba[2], rgba[3] * cov);
-        }
-    }
-
-    // 4. Główny świecący okrąg HUD + miękka poświata
-    let d_main = (r - 0.388).abs();
-    if d_main <= 0.040 {
-        let glow = (-((d_main / 0.018).powi(2))).exp() * 0.24;
-        blend_rgba(&mut col, 130.0, 174.0, 210.0, glow);
-    }
-    if d_main <= 0.0075 {
-        let ring_a = 1.0 - smoothstep(0.0032, 0.0068, d_main);
-        let top_highlight = ((-dy / 0.388).clamp(-1.0, 1.0) * 0.5 + 0.5).powf(1.4);
-        blend_rgba(
-            &mut col,
-            174.0 + 44.0 * top_highlight,
-            204.0 + 30.0 * top_highlight,
-            228.0 + 22.0 * top_highlight,
-            0.96 * ring_a,
-        );
-    }
-
-    // 5. Wewnętrzny okrąg techniczny + drobna podziałka co 5° / 15° + krzyż celownika
-    let d_inner = (r - 0.346).abs();
-    if d_inner <= 0.0040 {
-        let a = 1.0 - smoothstep(0.0012, 0.0032, d_inner);
-        blend_rgba(&mut col, 102.0, 140.0, 170.0, 0.65 * a);
-    }
-    if (0.326..=0.346).contains(&r) {
-        let deg_step = std::f32::consts::PI / 36.0; // 5 deg
-        let mod_ang = ((ang + std::f32::consts::PI) % deg_step) - deg_step * 0.5;
-        let arc_dist = mod_ang.abs() * r;
-        let idx = ((ang + std::f32::consts::PI) / deg_step).round() as i32;
-        let major = idx % 3 == 0;
-        let tick_r_min = if major { 0.327 } else { 0.335 };
-        if r >= tick_r_min && arc_dist <= 0.0018 {
-            let a = (1.0 - smoothstep(0.0005, 0.0017, arc_dist)) * if major { 0.48 } else { 0.26 };
-            blend_rgba(&mut col, 128.0, 166.0, 196.0, a);
-        }
-    }
-
-    // Wewnętrzne znaczniki osi N/S/E/W i subtelne widełki boczne
-    let n_tick = dist_pt_seg(u, v, 0.500, 0.112, 0.500, 0.192);
-    let s_tick = dist_pt_seg(u, v, 0.500, 0.808, 0.500, 0.888);
-    let w_tick = dist_pt_seg(u, v, 0.112, 0.500, 0.214, 0.500);
-    let e_tick = dist_pt_seg(u, v, 0.786, 0.500, 0.888, 0.500);
-    let w_bar = dist_pt_seg(u, v, 0.184, 0.456, 0.184, 0.544);
-    let e_bar = dist_pt_seg(u, v, 0.816, 0.456, 0.816, 0.544);
-    let d_cross = n_tick.min(s_tick).min(w_tick).min(e_tick);
-    if d_cross <= 0.0032 {
-        let a = 1.0 - smoothstep(0.0010, 0.0028, d_cross);
-        blend_rgba(&mut col, 146.0, 182.0, 210.0, 0.72 * a);
-    }
-    let d_side = w_bar.min(e_bar);
-    if d_side <= 0.0028 {
-        let a = 1.0 - smoothstep(0.0008, 0.0024, d_side);
-        blend_rgba(&mut col, 118.0, 152.0, 180.0, 0.42 * a);
-    }
-
-    // 6. Centralny symbol PAUZY (`||`) z subtelnym cieniem i metalicznym gradientem
-    let d_shadow = sd_rounded_box(u, v - 0.011, 0.434, 0.500, 0.036, 0.132, 0.012).min(
-        sd_rounded_box(u, v - 0.011, 0.566, 0.500, 0.036, 0.132, 0.012),
+    // 5. Centralny symbol PAUZY (`||`) z miękkim cieniem i czystym gradientem
+    let d_shadow = sd_rounded_box(u, v - 0.012, 0.432, 0.500, 0.042, 0.132, 0.020).min(
+        sd_rounded_box(u, v - 0.012, 0.568, 0.500, 0.042, 0.132, 0.020),
     );
-    if d_shadow <= 0.022 {
-        let sh_a = (1.0 - smoothstep(-0.002, 0.022, d_shadow)) * 0.52;
-        blend_rgba(&mut col, 4.0, 10.0, 18.0, sh_a);
+    if d_shadow <= 0.024 {
+        let sh_a = (1.0 - smoothstep(-0.002, 0.024, d_shadow)) * 0.48;
+        blend_rgba(&mut col, 4.0, 8.0, 20.0, sh_a);
     }
 
-    let d_bar = sd_rounded_box(u, v, 0.434, 0.500, 0.036, 0.132, 0.012)
-        .min(sd_rounded_box(u, v, 0.566, 0.500, 0.036, 0.132, 0.012));
-    if d_bar <= 0.0028 {
-        let cov = 1.0 - smoothstep(-0.0015, 0.0018, d_bar);
+    let d_bar = sd_rounded_box(u, v, 0.432, 0.500, 0.042, 0.132, 0.020)
+        .min(sd_rounded_box(u, v, 0.568, 0.500, 0.042, 0.132, 0.020));
+    if d_bar <= 0.003 {
+        let cov = 1.0 - smoothstep(-0.0018, 0.0022, d_bar);
         let grad_t = ((v - 0.368) / 0.264).clamp(0.0, 1.0);
-        let r_col = 246.0 - (246.0 - 168.0) * grad_t;
-        let g_col = 251.0 - (251.0 - 194.0) * grad_t;
-        let b_col = 255.0 - (255.0 - 214.0) * grad_t;
+        let r_col = 250.0 - (250.0 - 196.0) * grad_t;
+        let g_col = 252.0 - (252.0 - 210.0) * grad_t;
+        let b_col = 255.0 - (255.0 - 238.0) * grad_t;
         blend_rgba(&mut col, r_col, g_col, b_col, cov);
     }
 
@@ -2008,10 +1933,10 @@ mod tests {
 
         // Przezroczysty narożnik emblematu
         assert_eq!(emb_px(4, 4)[3], 0);
-        // Górny trójkąt kompasu N (~u=0.5, v=0.036 -> x=128, y=9) powinien być jasny lodowobłękitny
-        let top_tri = emb_px(128, 9);
-        assert!(top_tri[3] > 200 && top_tri[2] > 220);
-        // Pasek pauzy (lewy x=111): górna część jaśniejsza niż dolna (gradient metaliczny)
+        // Szmaragdowy punkt statusu (~u=0.71, v=0.29 -> x=182, y=74)
+        let dot = emb_px(182, 74);
+        assert!(dot[3] > 200 && dot[1] > dot[0]);
+        // Pasek pauzy (lewy x=111): górna część jaśniejsza niż dolna (gradient)
         let bar_top = emb_px(111, 102);
         let bar_bot = emb_px(111, 152);
         assert!(bar_top[3] == 255 && bar_bot[3] == 255);
@@ -2027,5 +1952,12 @@ mod tests {
             DEFAULT_LOCK_HEADLINE
         );
         assert_eq!(resolve_lock_headline("Sprawdzian trwa"), "Sprawdzian trwa");
+    }
+
+    #[test]
+    fn formats_lock_clock_with_leading_zeros_and_wrap() {
+        assert_eq!(format_lock_clock(8, 5), "08:05");
+        assert_eq!(format_lock_clock(18, 36), "18:36");
+        assert_eq!(format_lock_clock(24, 60), "00:00");
     }
 }

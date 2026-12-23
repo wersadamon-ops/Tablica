@@ -28,7 +28,6 @@ const WM_APP_CHECKIN_CLEAR: u32 = 0x8043;
 const WM_SETFONT_MSG: u32 = 0x0030;
 const EM_SETLIMITTEXT_MSG: u32 = 0x00C5;
 const ES_AUTOHSCROLL_STYLE: u32 = 0x0080;
-const BS_DEFPUSHBUTTON_STYLE: u32 = 0x0001;
 const BN_CLICKED_CODE: u32 = 0;
 
 const CTRL_ID_PROMPT: isize = 2001;
@@ -37,6 +36,9 @@ const CTRL_ID_SUBMIT: isize = 2003;
 
 static GLOBAL_CHECKIN_STATE: OnceLock<Arc<CheckinSharedState>> = OnceLock::new();
 static ORIG_CHECKIN_EDIT_PROC: AtomicIsize = AtomicIsize::new(0);
+static CHECKIN_UI_FONT: AtomicIsize = AtomicIsize::new(0);
+const BS_OWNERDRAW_STYLE: u32 = 0x000B;
+const WM_DRAWITEM_MSG: u32 = 0x002B;
 
 struct CheckinSharedState {
     prompt_text: Mutex<String>,
@@ -184,7 +186,10 @@ fn run_checkin_loop(state: Arc<CheckinSharedState>, tid_tx: std::sync::mpsc::Sen
             None,
             None,
         ) {
-            Ok(h) => h,
+            Ok(h) => {
+                crate::helper::ui_theme::apply_modern_window_chrome(h, true);
+                h
+            }
             Err(err) => {
                 warn!(error = %err, "Nie udało się utworzyć okna meldunku ucznia");
                 let _ = DeleteObject(HGDIOBJ(white_brush.0));
@@ -244,7 +249,7 @@ fn run_checkin_loop(state: Arc<CheckinSharedState>, tid_tx: std::sync::mpsc::Sen
             PCWSTR(btn_cls.as_ptr()),
             PCWSTR(submit_label.as_ptr()),
             windows::Win32::UI::WindowsAndMessaging::WINDOW_STYLE(
-                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_DEFPUSHBUTTON_STYLE,
+                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW_STYLE,
             ),
             cw - 136,
             104,
@@ -274,6 +279,7 @@ fn run_checkin_loop(state: Arc<CheckinSharedState>, tid_tx: std::sync::mpsc::Sen
             PCWSTR(font_face.as_ptr()),
         );
         if !font.is_invalid() {
+            CHECKIN_UI_FONT.store(font.0 as isize, Ordering::SeqCst);
             for h in [lbl, edit, btn] {
                 if !h.is_invalid() {
                     let _ = SendMessageW(h, WM_SETFONT_MSG, WPARAM(font.0 as usize), LPARAM(1));
@@ -434,6 +440,21 @@ unsafe extern "system" fn checkin_wnd_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_DRAWITEM_MSG => {
+            let dis = &*(lparam.0 as *const windows::Win32::UI::Controls::DRAWITEMSTRUCT);
+            if dis.CtlID as isize == CTRL_ID_SUBMIT {
+                let raw_font = CHECKIN_UI_FONT.load(Ordering::SeqCst);
+                let font = windows::Win32::Graphics::Gdi::HFONT(raw_font as *mut _);
+                crate::helper::ui_theme::draw_fluent_button(
+                    dis,
+                    "Zatwierdź",
+                    crate::helper::ui_theme::FluentBtnStyle::Primary,
+                    font,
+                );
+                return LRESULT(1);
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
         WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORBTN => {
             let hdc = HDC(wparam.0 as *mut _);
             let _ = SetBkMode(hdc, TRANSPARENT);

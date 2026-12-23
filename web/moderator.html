@@ -3,13 +3,26 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="color-scheme" content="light" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f4f6fa" />
+  <script>
+    try {
+      var _t = localStorage.getItem('tablica_theme');
+      var _m = document.querySelector('meta[name="color-scheme"]');
+      var _sd = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var _d = _t === 'dark' || (!_t && _sd);
+      if (_m) _m.content = _t === 'dark' || _t === 'light' ? _t : 'light dark';
+      if (_t === 'dark' || _t === 'light') document.documentElement.setAttribute('data-theme', _t);
+      if (_d) document.documentElement.classList.add('dark');
+    } catch (e) {}
+  </script>
   <title>Tablica — Panel Moderatora</title>
-  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="icon" type="image/svg+xml" href="/icon-moderator.svg?v=8" />
 </head>
 <body>
   <div id="mod-revoked-screen" class="mod-revoked-screen" hidden>
     <div class="mod-revoked-card">
+      <img src="/icon-moderator.svg?v=8" width="56" height="56" alt="" class="mod-revoked-logo" />
       <div class="mod-revoked-badge">MODERATOR</div>
       <h1>Brak aktywnej sesji Moderatora</h1>
       <p id="mod-revoked-reason">Rola Moderatora została zakończona przez nauczyciela lub sesja wygasła.</p>
@@ -20,9 +33,10 @@
   <div id="mod-app-shell" class="mod-app-shell">
     <header class="mod-topbar">
       <div class="mod-brand">
+        <img src="/icon-moderator.svg?v=8" width="28" height="28" alt="" class="mod-brand-logo" />
         <span class="mod-badge">MOD</span>
         <div>
-          <strong>Panel Moderatora — Tablica</strong>
+          <strong>Panel Moderatora</strong>
           <span id="mod-identity-label" class="mod-identity">Ładowanie...</span>
         </div>
       </div>
@@ -32,7 +46,19 @@
           <span class="mod-ws-dot" aria-hidden="true"></span>
           <span id="mod-ws-text">Łączenie...</span>
         </span>
-        <button type="button" id="btn-mod-logout" class="btn btn-secondary">Wyloguj</button>
+        <button
+          type="button"
+          id="btn-mod-theme"
+          class="btn btn-icon btn-secondary"
+          aria-label="Przełącz motyw jasny / ciemny"
+          title="Przełącz motyw jasny / ciemny"
+        >
+          <span id="mod-theme-icon" class="ico" data-lucide-icon="moon" data-lucide-size="16" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="btn-mod-logout" class="btn btn-secondary">
+          <span class="ico" data-lucide-icon="logOut" data-lucide-size="14" aria-hidden="true"></span>
+          <span>Wyloguj</span>
+        </button>
       </div>
     </header>
 
@@ -40,7 +66,10 @@
       <aside class="mod-sidebar" aria-label="Lista uczniów i podniesione ręce">
         <section id="mod-raised-section" class="mod-card mod-raised-card" hidden>
           <div class="mod-section-head">
-            <h2>✋ Podniesione ręce</h2>
+            <h2>
+              <span class="ico" data-lucide-icon="hand" data-lucide-size="14" aria-hidden="true"></span>
+              <span>Podniesione ręce</span>
+            </h2>
             <span id="mod-raised-count" class="mod-count-pill is-warn">0</span>
           </div>
           <div id="mod-raised-list" class="mod-raised-list"></div>
@@ -48,7 +77,10 @@
 
         <section class="mod-card mod-students-card">
           <div class="mod-section-head">
-            <h2>Uczniowie online</h2>
+            <h2>
+              <span class="ico" data-lucide-icon="users" data-lucide-size="14" aria-hidden="true"></span>
+              <span>Uczniowie online</span>
+            </h2>
             <span id="mod-online-count" class="mod-count-pill">0</span>
           </div>
           <input
@@ -77,7 +109,10 @@
               <input type="checkbox" id="mod-broadcast-toast" checked />
               <span>Pokaż także powiadomienie na górze ekranu</span>
             </label>
-            <button type="submit" class="btn btn-primary">Wyślij instrukcję</button>
+            <button type="submit" class="btn btn-primary">
+              <span class="ico" data-lucide-icon="send" data-lucide-size="14" aria-hidden="true"></span>
+              <span>Wyślij instrukcję</span>
+            </button>
           </form>
         </section>
       </aside>
@@ -85,6 +120,9 @@
       <main class="mod-main">
         <div id="mod-empty-stage" class="mod-empty-stage">
           <div class="mod-empty-inner">
+            <div class="mod-empty-icon" aria-hidden="true">
+              <span class="ico" data-lucide-icon="monitor" data-lucide-size="28" aria-hidden="true"></span>
+            </div>
             <h2>Wybierz ucznia z listy po lewej</h2>
             <p>Możesz pomóc uczniowi z podniesioną ręką: zobaczyć jego ekran, wskazać strzałką co kliknąć oraz porozmawiać na czacie.</p>
           </div>
@@ -97,13 +135,19 @@
               <p id="mod-target-window" class="mod-target-window">—</p>
             </div>
             <div class="mod-workspace-actions">
-              <button type="button" id="btn-mod-lower-hand" class="btn btn-warn" hidden>✋ Opuść rękę</button>
+              <button type="button" id="btn-mod-lower-hand" class="btn btn-warn" hidden>
+                <span class="ico" data-lucide-icon="hand" data-lucide-size="14" aria-hidden="true"></span>
+                <span>Opuść rękę</span>
+              </button>
               <button type="button" id="btn-mod-preview-toggle" class="btn btn-secondary" aria-pressed="true">Podgląd: WŁ.</button>
             </div>
           </div>
 
           <div class="mod-arrow-toolbar">
-            <button type="button" id="btn-mod-arrow-mode" class="btn btn-accent" aria-pressed="true">↗ Wskazywanie strzałką: WŁ.</button>
+            <button type="button" id="btn-mod-arrow-mode" class="btn btn-accent" aria-pressed="true">
+              <span class="ico" data-lucide-icon="arrowUpRight" data-lucide-size="14" aria-hidden="true"></span>
+              <span>Wskazywanie strzałką: WŁ.</span>
+            </button>
             <input type="text" id="mod-arrow-label" maxlength="64" placeholder="Podpis strzałki (np. Kliknij tutaj)..." autocomplete="off" />
             <select id="mod-arrow-color" aria-label="Kolor strzałki">
               <option value="#f97316">Pomarańczowa</option>
@@ -122,17 +166,23 @@
 
           <section class="mod-chat-section" aria-label="Czat pomocy z uczniem">
             <div class="mod-chat-head">
-              <strong>💬 Czat pomocy z uczniem</strong>
+              <strong>
+                <span class="ico" data-lucide-icon="messageSquare" data-lucide-size="14" aria-hidden="true"></span>
+                <span>Czat pomocy z uczniem</span>
+              </strong>
               <div class="mod-quick-replies">
-                <button type="button" class="mod-quick-btn" data-quick-reply="Wskazałem Ci strzałką na ekranie, co kliknąć.">↗ Wskazałem strzałką</button>
-                <button type="button" class="mod-quick-btn" data-quick-reply="Sprawdź, czy zapisałeś plik w odpowiednim folderze.">💾 Sprawdź zapis</button>
-                <button type="button" class="mod-quick-btn" data-quick-reply="Świetnie, teraz przejdź do kolejnego kroku!">👍 Świetnie</button>
+                <button type="button" class="mod-quick-btn" data-quick-reply="Wskazałem Ci strzałką na ekranie, co kliknąć.">Wskazałem strzałką</button>
+                <button type="button" class="mod-quick-btn" data-quick-reply="Sprawdź, czy zapisałeś plik w odpowiednim folderze.">Sprawdź zapis</button>
+                <button type="button" class="mod-quick-btn" data-quick-reply="Świetnie, teraz przejdź do kolejnego kroku!">Świetnie</button>
               </div>
             </div>
             <div id="mod-chat-messages" class="mod-chat-messages" role="log" aria-live="polite"></div>
             <form id="form-mod-chat" class="mod-chat-form">
               <input type="text" id="input-mod-chat" maxlength="500" placeholder="Napisz wiadomość do ucznia (Enter = wyślij)..." autocomplete="off" />
-              <button type="submit" class="btn btn-primary">Wyślij</button>
+              <button type="submit" class="btn btn-primary">
+                <span class="ico" data-lucide-icon="send" data-lucide-size="14" aria-hidden="true"></span>
+                <span>Wyślij</span>
+              </button>
             </form>
           </section>
         </div>

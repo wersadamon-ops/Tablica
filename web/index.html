@@ -3,26 +3,43 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <meta name="color-scheme" content="light" />
-  <meta name="theme-color" content="#f4f6f9" />
-  <title>Tablica RMM — Panel nauczyciela</title>
-  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" content="#f4f6fa" />
+  <script>
+    try {
+      var _t = localStorage.getItem('tablica_theme');
+      var _m = document.querySelector('meta[name="color-scheme"]');
+      var _sd = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      var _d = _t === 'dark' || (!_t && _sd);
+      if (_m) _m.content = _t === 'dark' || _t === 'light' ? _t : 'light dark';
+      if (_t === 'dark' || _t === 'light') document.documentElement.setAttribute('data-theme', _t);
+      if (_d) document.documentElement.classList.add('dark');
+    } catch (e) {}
+  </script>
+  <title>Tablica — Panel nauczyciela</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg?v=8" />
+  <link rel="shortcut icon" href="/icon.svg?v=8" />
+  <link rel="manifest" href="/manifest.webmanifest?v=8" />
 </head>
 <body>
   <div id="boot-screen" class="boot-screen" role="status" aria-live="polite">
     <div class="boot-card">
-      <img src="/icon.svg" alt="" width="48" height="48" />
-      <p>Ładowanie panelu Tablica RMM...</p>
+      <div class="auth-logo-wrap">
+        <img src="/icon.svg?v=8" alt="" width="56" height="56" />
+      </div>
+      <p>Ładowanie panelu Tablica...</p>
     </div>
   </div>
 
-  <!-- Ekran logowania (widoczny przy 401 z /api/auth/me) -->
+  <!-- Ekran logowania -->
   <section id="auth-view" class="auth-view" hidden aria-labelledby="auth-heading">
     <div class="auth-card">
       <div class="auth-header">
-        <img src="/icon.svg" alt="" width="48" height="48" class="auth-logo" />
+        <div class="auth-logo-wrap">
+          <img src="/icon.svg?v=8" alt="" width="56" height="56" class="auth-logo" />
+        </div>
         <div>
-          <h1 id="auth-heading">Tablica RMM</h1>
+          <h1 id="auth-heading">Tablica</h1>
           <p class="auth-subtitle">Zarządzanie pracownią komputerową</p>
         </div>
       </div>
@@ -55,16 +72,8 @@
               aria-label="Pokaż hasło"
               title="Pokaż lub ukryj hasło"
             >
-              <svg class="icon-svg icon-eye-open" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                <circle cx="12" cy="12" r="3" />
-              </svg>
-              <svg class="icon-svg icon-eye-closed" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-                <line x1="2" y1="2" x2="22" y2="22" />
-              </svg>
+              <span class="ico icon-eye-open" data-lucide-icon="eye" data-lucide-size="18" aria-hidden="true"></span>
+              <span class="ico icon-eye-closed" data-lucide-icon="eyeOff" data-lucide-size="18" aria-hidden="true"></span>
             </button>
           </div>
         </div>
@@ -82,32 +91,25 @@
   <div id="app-shell" class="app-shell" hidden>
     <a href="#main-workspace" class="skip-link visually-hidden">Przejdź do siatki stanowisk</a>
 
-    <div class="app-main-col v6-main-col">
-      <!-- JEDNA czysta belka górna (58 px, zero bocznego paska i zero drugiego paska) -->
-      <header class="topbar v6-topbar">
-        <!-- Strefa lewa: marka, status online i jedna wyszukiwarka -->
-        <div class="v6-topbar-left">
-          <div class="v6-brand">
-            <img src="/icon.svg" width="24" height="24" class="v6-brand-logo" alt="Tablica" />
-            <span class="v6-brand-name">Tablica</span>
-            <span id="ws-status-pill" class="v6-ws-dot is-connecting" role="status" aria-live="polite" title="Łączenie...">
-              <span class="status-dot" aria-hidden="true"></span>
-              <span id="ws-status-text" class="visually-hidden">Łączenie...</span>
-              <span id="server-version-badge" class="visually-hidden">v—</span>
-            </span>
+    <div class="app-main-col v7-main-col">
+      <!-- Jedna czysta belka górna (56 px) -->
+      <header class="topbar v7-topbar">
+        <div class="v7-topbar-left">
+          <div class="v7-brand">
+            <img src="/icon.svg?v=8" width="28" height="28" class="v7-brand-logo" alt="Tablica" />
+            <span class="v7-brand-name">Tablica</span>
           </div>
 
-          <span class="v6-online-pill" title="Komputery online / wszystkie">
-            <span class="online-chip-dot" aria-hidden="true"></span>
+          <span id="ws-status-pill" class="v7-status-pill is-connecting" role="status" aria-live="polite" title="Łączenie...">
+            <span class="status-dot" aria-hidden="true"></span>
             <span id="online-counter">0 / 0</span>
+            <span id="ws-status-text" class="visually-hidden">Łączenie...</span>
+            <span id="server-version-badge" class="visually-hidden">v—</span>
           </span>
 
-          <search class="v6-search">
+          <search class="v7-search">
             <label for="station-filter" class="visually-hidden">Filtruj stanowiska</label>
-            <svg class="v6-search-icon" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <circle cx="11" cy="11" r="7" />
-              <path d="m20 20-3.5-3.5" />
-            </svg>
+            <span class="ico v7-search-icon" data-lucide-icon="search" data-lucide-size="14" aria-hidden="true"></span>
             <input
               type="search"
               id="station-filter"
@@ -120,31 +122,28 @@
             <button
               type="button"
               id="btn-open-command-palette"
-              class="v6-kbd-btn"
+              class="v7-kbd-btn"
               aria-label="Paleta poleceń (Ctrl+K)"
               title="Szybkie polecenia (Ctrl+K)"
-            >Ctrl+K</button>
+            >
+              <span class="ico v7-kbd-ico" data-lucide-icon="search" data-lucide-size="14" aria-hidden="true"></span>
+              <span class="v7-kbd-text">Ctrl+K</span>
+            </button>
           </search>
         </div>
 
-        <!-- Strefa środkowa: 3 tryby + Lekcja ▾ + Zbierz prace -->
-        <div class="v6-topbar-center">
-          <div class="classroom-modes-bar v6-segmented" role="group" aria-label="Sterowanie klasą">
+        <div class="v7-topbar-center">
+          <div class="classroom-modes-bar v7-segmented" role="group" aria-label="Sterowanie klasą">
             <button
               type="button"
               id="btn-mode-attention"
-              class="btn mode-btn v6-seg-btn"
+              class="btn mode-btn v7-seg-btn"
               data-classroom-mode="attention"
               aria-pressed="false"
               title="Pauza na chwilę — kliknij ponownie, aby wznowić (Alt+1)"
             >
-              <svg class="icon-lock-open" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="6" y="4" width="4" height="16" rx="1" />
-                <rect x="14" y="4" width="4" height="16" rx="1" />
-              </svg>
-              <svg class="icon-lock-closed" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polygon points="6 4 20 12 6 20 6 4" />
-              </svg>
+              <span class="ico icon-lock-open" data-lucide-icon="pause" data-lucide-size="14" aria-hidden="true"></span>
+              <span class="ico icon-lock-closed" data-lucide-icon="play" data-lucide-size="14" aria-hidden="true"></span>
               <span id="mode-attention-label">Pauza</span>
               <span class="btn-scope-tag" data-scope-tag hidden></span>
             </button>
@@ -152,16 +151,12 @@
             <button
               type="button"
               id="btn-mode-demo"
-              class="btn mode-btn v6-seg-btn"
+              class="btn mode-btn v7-seg-btn"
               data-classroom-mode="demo"
               aria-pressed="false"
               title="Pokaz ekranu nauczyciela (Alt+2)"
             >
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <rect x="2" y="3" width="20" height="14" rx="2" />
-                <path d="M8 21h8" />
-                <path d="M12 17v4" />
-              </svg>
+              <span class="ico" data-lucide-icon="monitorPlay" data-lucide-size="14" aria-hidden="true"></span>
               <span>Pokaz</span>
               <span class="btn-scope-tag" data-scope-tag hidden></span>
             </button>
@@ -169,73 +164,109 @@
             <button
               type="button"
               id="btn-mode-exam"
-              class="btn mode-btn v6-seg-btn"
+              class="btn mode-btn v7-seg-btn"
               data-classroom-mode="exam"
               aria-pressed="false"
               title="Tryb Sprawdzianu (Alt+3)"
             >
-              <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-              </svg>
+              <span class="ico" data-lucide-icon="shieldCheck" data-lucide-size="14" aria-hidden="true"></span>
               <span>Sprawdzian</span>
               <span class="btn-scope-tag" data-scope-tag hidden></span>
             </button>
           </div>
 
-          <div class="v6-menu-wrap">
+          <div class="v7-topbar-tools">
+            <div class="v7-menu-wrap">
+              <button
+                type="button"
+                id="btn-open-lesson-menu"
+                class="v7-btn"
+                aria-expanded="false"
+                aria-controls="lesson-action-menu"
+                title="Narzędzia lekcji: Kroki, Minutnik, Ankieta, Mikrofon, Wyślij"
+              >
+                <span>Lekcja</span>
+                <span class="ico" data-lucide-icon="chevronDown" data-lucide-size="14" aria-hidden="true"></span>
+              </button>
+
+              <div id="lesson-action-menu" class="v7-popover" role="menu" aria-label="Narzędzia lekcji" hidden>
+                <div class="v7-popover-group-label">Prowadzenie</div>
+                <button type="button" id="btn-open-steps" class="v7-popover-item" role="menuitem" aria-pressed="false">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="listChecks" data-lucide-size="15" aria-hidden="true"></span>
+                    <span class="tool-btn-label">Instrukcja krok po kroku</span>
+                  </span>
+                </button>
+                <button type="button" id="btn-open-timer" class="v7-popover-item" role="menuitem" aria-pressed="false">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="timer" data-lucide-size="15" aria-hidden="true"></span>
+                    <span id="timer-btn-label" class="tool-btn-label">Minutnik lekcyjny</span>
+                  </span>
+                </button>
+                <button type="button" id="btn-open-poll" class="v7-popover-item" role="menuitem" aria-pressed="false">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="barChart3" data-lucide-size="15" aria-hidden="true"></span>
+                    <span id="poll-btn-label" class="tool-btn-label">Ankieta / Termometr</span>
+                  </span>
+                </button>
+                <button type="button" id="btn-toggle-voice" class="v7-popover-item" role="menuitem" aria-pressed="false">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="headphones" data-lucide-size="15" aria-hidden="true"></span>
+                    <span class="tool-btn-label">Mikrofon na słuchawki</span>
+                  </span>
+                  <span class="btn-scope-tag" data-scope-tag hidden></span>
+                </button>
+                <div class="v7-popover-sep"></div>
+                <div class="v7-popover-group-label">Wyślij do klasy</div>
+                <button type="button" id="btn-open-send-file" class="v7-popover-item" role="menuitem">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="fileUp" data-lucide-size="15" aria-hidden="true"></span>
+                    <span>Wyślij plik na pulpity</span>
+                  </span>
+                </button>
+                <button type="button" id="btn-open-launch" class="v7-popover-item" role="menuitem">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="globe" data-lucide-size="15" aria-hidden="true"></span>
+                    <span>Otwórz stronę WWW / aplikację</span>
+                  </span>
+                </button>
+                <button type="button" id="btn-open-message" class="v7-popover-item" role="menuitem">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="messageSquare" data-lucide-size="15" aria-hidden="true"></span>
+                    <span>Wyślij wiadomość / pochwałę</span>
+                  </span>
+                </button>
+                <button type="button" id="btn-open-checkin" class="v7-popover-item" role="menuitem">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="userCheck" data-lucide-size="15" aria-hidden="true"></span>
+                    <span>Poproś o podpis (meldunek)</span>
+                  </span>
+                </button>
+                <div class="v7-popover-sep"></div>
+                <div class="v7-popover-group-label">Sesja</div>
+                <button type="button" id="btn-end-lesson" class="v7-popover-item v7-popover-item-danger" role="menuitem">
+                  <span class="v7-popover-item-left">
+                    <span class="ico" data-lucide-icon="rotateCcw" data-lucide-size="15" aria-hidden="true"></span>
+                    <span class="tool-btn-label">Zakończ lekcję (wyczyść sesję)</span>
+                  </span>
+                </button>
+              </div>
+            </div>
+
             <button
               type="button"
-              id="btn-open-lesson-menu"
-              class="v6-btn"
-              aria-expanded="false"
-              aria-controls="lesson-action-menu"
-              title="Narzędzia lekcji: Kroki, Minutnik, Ankieta, Mikrofon, Wyślij"
+              id="btn-open-collect"
+              class="v7-btn"
+              aria-label="Zbierz i przeglądaj prace"
+              title="Zbierz i przeglądaj prace uczniów"
             >
-              <span>Lekcja</span>
-              <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <polyline points="6 9 12 15 18 9" />
-              </svg>
+              <span class="ico" data-lucide-icon="folderDown" data-lucide-size="15" aria-hidden="true"></span>
+              <span>Zbierz prace</span>
             </button>
-
-            <div id="lesson-action-menu" class="v6-popover" role="menu" aria-label="Narzędzia lekcji" hidden>
-              <div class="v6-popover-group-label">Prowadzenie</div>
-              <button type="button" id="btn-open-steps" class="v6-popover-item" role="menuitem" aria-pressed="false">
-                <span class="tool-btn-label">Instrukcja krok po kroku</span>
-              </button>
-              <button type="button" id="btn-open-timer" class="v6-popover-item" role="menuitem" aria-pressed="false">
-                <span id="timer-btn-label" class="tool-btn-label">Minutnik lekcyjny</span>
-              </button>
-              <button type="button" id="btn-open-poll" class="v6-popover-item" role="menuitem" aria-pressed="false">
-                <span id="poll-btn-label" class="tool-btn-label">Ankieta / Termometr</span>
-              </button>
-              <button type="button" id="btn-toggle-voice" class="v6-popover-item" role="menuitem" aria-pressed="false">
-                <span class="tool-btn-label">Mikrofon na słuchawki</span>
-                <span class="btn-scope-tag" data-scope-tag hidden></span>
-              </button>
-              <div class="v6-popover-sep"></div>
-              <div class="v6-popover-group-label">Wyślij do klasy</div>
-              <button type="button" id="btn-open-send-file" class="v6-popover-item" role="menuitem">Wyślij plik na pulpity</button>
-              <button type="button" id="btn-open-launch" class="v6-popover-item" role="menuitem">Otwórz stronę WWW / aplikację</button>
-              <button type="button" id="btn-open-message" class="v6-popover-item" role="menuitem">Wyślij wiadomość / pochwałę</button>
-              <button type="button" id="btn-open-checkin" class="v6-popover-item" role="menuitem">Poproś o podpis (meldunek)</button>
-              <button type="button" id="btn-open-send-menu" class="visually-hidden" aria-expanded="false" aria-controls="send-action-menu">Wyślij</button>
-              <div id="send-action-menu" hidden></div>
-            </div>
           </div>
-
-          <button
-            type="button"
-            id="btn-open-collect"
-            class="v6-btn"
-            aria-label="Zbierz i przeglądaj prace"
-            title="Zbierz i przeglądaj prace uczniów"
-          >
-            <span>Zbierz prace</span>
-          </button>
         </div>
 
-        <!-- Strefa prawa: Ręce, Podgląd/Karty, Motyw, Wyłącz, Ustawienia -->
-        <div class="v6-topbar-right">
+        <div class="v7-topbar-right">
           <div class="hands-queue-wrap">
             <button
               type="button"
@@ -246,7 +277,7 @@
               title="Uczniowie z podniesioną ręką (Shift+klik: opuść wszystkie)"
               hidden
             >
-              <span aria-hidden="true">✋</span>
+              <span class="ico" data-lucide-icon="hand" data-lucide-size="14" aria-hidden="true"></span>
               <span id="raised-hands-count">0</span>
             </button>
 
@@ -265,86 +296,131 @@
           <button
             type="button"
             id="btn-toggle-live-preview"
-            class="v6-btn is-active"
+            class="v7-btn is-active"
             aria-pressed="true"
-            title="Przełącz: Duże ekrany 16:9 ↔ Widok Spokojny (wizytówki)"
+            title="Widok: Duże ekrany 16:10 — kliknij, aby przełączyć na Widok Spokojny"
           >
-            <svg class="icon-eye-open" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-              <circle cx="12" cy="12" r="3" />
-            </svg>
-            <svg class="icon-eye-closed" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" hidden>
-              <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-              <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-              <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-              <line x1="2" y1="2" x2="22" y2="22" />
-            </svg>
-            <span id="live-preview-label">Podgląd</span>
+            <span class="ico icon-eye-open" data-lucide-icon="eye" data-lucide-size="15" aria-hidden="true"></span>
+            <span class="ico icon-eye-closed" data-lucide-icon="layoutGrid" data-lucide-size="15" aria-hidden="true" hidden></span>
+            <span id="live-preview-label">Ekrany</span>
           </button>
 
           <button
             type="button"
             id="btn-toggle-theme"
-            class="v6-icon-btn"
+            class="v7-icon-btn"
             aria-label="Przełącz motyw jasny / ciemny"
             title="Przełącz motyw jasny / ciemny"
           >
-            <span id="theme-toggle-icon" aria-hidden="true">☾</span>
+            <span id="theme-toggle-icon" class="ico" data-lucide-icon="moon" data-lucide-size="16" aria-hidden="true"></span>
           </button>
 
           <button
             type="button"
             id="btn-quick-power"
-            class="v6-btn v6-btn-danger"
+            class="v7-btn v7-btn-danger"
             aria-label="Wyłącz lub uruchom ponownie komputery uczniów"
             title="Wyłącz, uruchom ponownie lub wyloguj komputery"
           >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-              <line x1="12" y1="2" x2="12" y2="12" />
-            </svg>
-            <span>Wyłącz</span>
+            <span class="ico" data-lucide-icon="power" data-lucide-size="15" aria-hidden="true"></span>
+            <span class="v7-btn-label">Wyłącz</span>
           </button>
 
-          <div class="v6-menu-wrap">
+          <div class="v7-menu-wrap">
             <button
               type="button"
               id="btn-open-more-menu"
-              class="v6-icon-btn"
+              class="v7-icon-btn"
               aria-expanded="false"
               aria-controls="more-action-menu"
               aria-label="Więcej opcji i narzędzia IT"
-              title="Ustawienia sali, układ ławek, IT i zakończenie lekcji"
+              title="Ustawienia sali, układ ławek i narzędzia IT"
             >
-              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <circle cx="12" cy="12" r="3" />
-                <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-              </svg>
+              <span class="ico" data-lucide-icon="settings" data-lucide-size="16" aria-hidden="true"></span>
             </button>
 
-            <div id="more-action-menu" class="v6-popover v6-popover-right" role="menu" aria-label="Ustawienia i IT" hidden>
-              <div class="v6-popover-group-label">Sala i zaznaczenie</div>
-              <button type="button" id="btn-end-lesson" class="v6-popover-item" role="menuitem">
-                <span class="tool-btn-label">Zakończ lekcję (wyczyść sesję)</span>
+            <div id="more-action-menu" class="v7-popover v7-popover-right" role="menu" aria-label="Ustawienia i IT" hidden>
+              <div class="v7-popover-group-label">Sala i zaznaczenie</div>
+              <button type="button" id="btn-toggle-layout-mode" class="v7-popover-item" role="menuitem" aria-pressed="false">
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="layoutGrid" data-lucide-size="15" aria-hidden="true"></span>
+                  <span id="layout-mode-btn-text">Układ ławek</span>
+                </span>
               </button>
-              <button type="button" id="btn-toggle-layout-mode" class="v6-popover-item" role="menuitem" aria-pressed="false">
-                <span id="layout-mode-btn-text">Układ ławek</span>
+              <button type="button" id="btn-select-all" class="v7-popover-item" role="menuitem">
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="checkSquare" data-lucide-size="15" aria-hidden="true"></span>
+                  <span>Zaznacz wszystkie (Ctrl+A)</span>
+                </span>
               </button>
-              <button type="button" id="btn-select-all" class="v6-popover-item" role="menuitem">Zaznacz wszystkie (Ctrl+A)</button>
-              <button type="button" id="btn-select-online" class="v6-popover-item" role="menuitem">Zaznacz tylko online</button>
-              <button type="button" id="btn-select-none" class="v6-popover-item" role="menuitem" hidden>Wyczyść zaznaczenie</button>
+              <button type="button" id="btn-select-online" class="v7-popover-item" role="menuitem">
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="users" data-lucide-size="15" aria-hidden="true"></span>
+                  <span>Zaznacz tylko online</span>
+                </span>
+              </button>
+              <button type="button" id="btn-select-none" class="v7-popover-item" role="menuitem" hidden>
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="square" data-lucide-size="15" aria-hidden="true"></span>
+                  <span>Wyczyść zaznaczenie</span>
+                </span>
+              </button>
               <button type="button" id="selection-scope-badge" class="visually-hidden" aria-live="polite">Cała klasa</button>
-              <div class="v6-popover-sep"></div>
-              <div class="v6-popover-group-label">Administracja IT</div>
-              <button type="button" id="btn-open-pairing" class="v6-popover-item" role="menuitem">Dodaj komputer ucznia</button>
-              <button type="button" id="btn-toggle-it-sidebar" class="v6-popover-item" role="menuitem" aria-expanded="false" aria-controls="it-sidebar">Polityki sali i narzędzia IT</button>
-              <button type="button" id="btn-toggle-dock" class="v6-popover-item" role="menuitem" aria-expanded="false" aria-controls="macros-dock">Skrypty PowerShell i logi</button>
-              <div class="v6-popover-sep"></div>
-              <button type="button" id="btn-logout" class="v6-popover-item v6-popover-item-danger" role="menuitem">Wyloguj z panelu</button>
+              <div class="v7-popover-sep"></div>
+              <div class="v7-popover-group-label">Administracja IT</div>
+              <button type="button" id="btn-open-pairing" class="v7-popover-item" role="menuitem">
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="download" data-lucide-size="15" aria-hidden="true"></span>
+                  <span>Dodaj komputer ucznia</span>
+                </span>
+              </button>
+              <button type="button" id="btn-toggle-it-sidebar" class="v7-popover-item" role="menuitem" aria-expanded="false" aria-controls="it-sidebar">
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="slidersHorizontal" data-lucide-size="15" aria-hidden="true"></span>
+                  <span>Polityki sali i narzędzia IT</span>
+                </span>
+              </button>
+              <button type="button" id="btn-toggle-dock" class="v7-popover-item" role="menuitem" aria-expanded="false" aria-controls="macros-dock">
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="terminal" data-lucide-size="15" aria-hidden="true"></span>
+                  <span>Skrypty PowerShell i logi</span>
+                </span>
+              </button>
+              <div class="v7-popover-sep"></div>
+              <button type="button" id="btn-logout" class="v7-popover-item v7-popover-item-danger" role="menuitem">
+                <span class="v7-popover-item-left">
+                  <span class="ico" data-lucide-icon="logOut" data-lucide-size="15" aria-hidden="true"></span>
+                  <span>Wyloguj z panelu</span>
+                </span>
+              </button>
             </div>
           </div>
         </div>
       </header>
+
+      <!-- Pasek Live Class Pulse (widoczny gdy aktywny jest minutnik, kroki, ankieta lub zgłoszenia) -->
+      <section id="class-pulse-bar" class="class-pulse-bar" aria-label="Puls lekcji na żywo" hidden>
+        <button type="button" id="pulse-timer-btn" class="pulse-chip is-timer" hidden title="Kliknij, aby zarządzać minutnikiem">
+          <span class="ico" data-lucide-icon="timer" data-lucide-size="14" aria-hidden="true"></span>
+          <span id="pulse-timer-text">00:00</span>
+        </button>
+        <button type="button" id="pulse-steps-btn" class="pulse-chip is-steps" hidden title="Kliknij, aby otworzyć instrukcję krok po kroku">
+          <span class="ico" data-lucide-icon="listChecks" data-lucide-size="14" aria-hidden="true"></span>
+          <span id="pulse-steps-text">Kroki: 0/0</span>
+        </button>
+        <button type="button" id="pulse-poll-btn" class="pulse-chip is-poll" hidden title="Kliknij, aby zobaczyć wyniki ankiety">
+          <span class="ico" data-lucide-icon="barChart3" data-lucide-size="14" aria-hidden="true"></span>
+          <span id="pulse-poll-text">Ankieta: 0/0</span>
+        </button>
+        <button type="button" id="pulse-hands-btn" class="pulse-chip is-hands" hidden title="Kliknij, aby pomóc pierwszemu uczniowi z kolejki">
+          <span class="ico" data-lucide-icon="hand" data-lucide-size="14" aria-hidden="true"></span>
+          <span id="pulse-hands-text">0 próśb o pomoc</span>
+        </button>
+        <button type="button" id="pulse-offtask-btn" class="pulse-chip is-offtask" hidden title="Kliknij, aby filtrować rozproszone stanowiska">
+          <span class="ico" data-lucide-icon="alertTriangle" data-lucide-size="14" aria-hidden="true"></span>
+          <span id="pulse-offtask-text">0 rozproszonych</span>
+        </button>
+      </section>
 
       <!-- Pasek modułu Wizualne Pogotowie (schowany) -->
       <section id="first-aid-bar" class="first-aid-bar" aria-label="Wizualne Pogotowie" hidden>
@@ -362,7 +438,8 @@
             Pobierz AsystentUcznia.exe
           </button>
           <a href="/uczen" target="_blank" rel="noopener noreferrer" id="link-open-student-aid" class="btn btn-xs btn-secondary btn-pill" title="Otwórz widok Panelu Ucznia (/uczen)">
-            Panel ucznia ↗
+            Panel ucznia
+            <span class="ico" data-lucide-icon="arrowUpRight" data-lucide-size="13" aria-hidden="true"></span>
           </a>
         </div>
       </section>
@@ -385,18 +462,11 @@
           </div>
           <div id="row-select-bar" class="row-select-bar" role="group" aria-label="Zaznacz rząd ławek"></div>
           <button type="button" id="btn-reset-layout" class="btn btn-sm btn-secondary btn-pill">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="1 4 1 10 7 10" />
-              <path d="M3.51 15a9 9 0 1 0 2.13-9.36L1 10" />
-            </svg>
+            <span class="ico" data-lucide-icon="rotateCcw" data-lucide-size="14" aria-hidden="true"></span>
             <span>Cofnij</span>
           </button>
           <button type="button" id="btn-save-layout" class="btn btn-sm btn-primary btn-pill">
-            <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-              <polyline points="17 21 17 13 7 13 7 21" />
-              <polyline points="7 3 7 8 15 8" />
-            </svg>
+            <span class="ico" data-lucide-icon="save" data-lucide-size="14" aria-hidden="true"></span>
             <span>Zapisz układ</span>
           </button>
         </div>
@@ -405,29 +475,20 @@
       <div class="workspace-split">
         <main id="main-workspace" class="workspace-main" tabindex="-1">
           <div id="teacher-desk-banner" class="teacher-desk-banner" hidden>
-            TABLICA / BIURKO NAUCZYCIELA
+            Tablica / Biurko nauczyciela
           </div>
 
-          <!-- Minimalistyczna karta startowa gdy brak stanowisk -->
           <section id="empty-pairing-card" class="empty-pairing-card" hidden aria-labelledby="empty-pairing-title">
             <div class="empty-pairing-icon" aria-hidden="true">
-              <svg viewBox="0 0 24 24" width="30" height="30" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="2" y="3" width="20" height="14" rx="2" />
-                <line x1="8" y1="21" x2="16" y2="21" />
-                <line x1="12" y1="17" x2="12" y2="21" />
-              </svg>
+              <span class="ico" data-lucide-icon="monitor" data-lucide-size="30" aria-hidden="true"></span>
             </div>
-            <h2 id="empty-pairing-title">Brak stanowisk</h2>
+            <h2 id="empty-pairing-title">Brak podłączonych stanowisk</h2>
             <p>
-              Pobierz i uruchom <code>TablicaUczen.exe</code> na komputerze ucznia.
+              Pobierz i uruchom <code>TablicaUczen.exe</code> na komputerze ucznia, aby automatycznie połączył się z tą pracownią.
             </p>
             <div class="empty-pairing-actions">
               <button type="button" id="btn-empty-download-agent" class="btn btn-primary btn-lg btn-pill">
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
+                <span class="ico" data-lucide-icon="download" data-lucide-size="17" aria-hidden="true"></span>
                 <span>Pobierz TablicaUczen.exe</span>
               </button>
               <button
@@ -437,16 +498,45 @@
                 aria-label="Opcje parowania"
                 title="Opcje parowania"
               >
-                <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <circle cx="12" cy="12" r="3" />
-                  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-                </svg>
+                <span class="ico" data-lucide-icon="settings" data-lucide-size="18" aria-hidden="true"></span>
               </button>
             </div>
           </section>
 
-          <!-- Obszar siatki / ławek z obsługą zaznaczania prostokątem myszy (marquee) -->
           <div id="stations-stage" class="stations-stage">
+            <div id="workspace-toolbar" class="workspace-toolbar" hidden>
+              <div class="workspace-toolbar-left">
+                <label for="grid-sort-select" class="visually-hidden">Sortowanie stanowisk</label>
+                <select id="grid-sort-select" class="workspace-sort-select" title="Sortowanie stanowisk">
+                  <option value="priority">Sortuj: Pomoc na górze</option>
+                  <option value="offtask">Sortuj: Rozproszone na górze</option>
+                  <option value="name">Sortuj: Alfabetycznie (A–Z)</option>
+                  <option value="steps">Sortuj: Postęp kroków</option>
+                </select>
+                <div class="workspace-radar-group" role="group" aria-label="Radar rozproszenia">
+                  <button type="button" id="btn-offtask-radar" class="workspace-radar-btn is-active" aria-pressed="true" title="Włącz lub wyłącz Radar rozproszenia (Off-task)">
+                    <span class="ico" data-lucide-icon="alertTriangle" data-lucide-size="13" aria-hidden="true"></span>
+                    <span>Radar</span>
+                  </button>
+                  <button type="button" id="btn-offtask-config" class="workspace-radar-config-btn" aria-label="Edytuj listę słów kluczowych Radaru rozproszenia" title="Edytuj listę słów kluczowych Radaru rozproszenia">
+                    <span class="ico" data-lucide-icon="slidersHorizontal" data-lucide-size="13" aria-hidden="true"></span>
+                  </button>
+                </div>
+                <button type="button" id="btn-ui-sounds" class="workspace-radar-btn is-active" aria-pressed="true" title="Włącz lub wyłącz dyskretne dźwięki powiadomień">
+                  <span class="ico" data-lucide-icon="headphones" data-lucide-size="13" aria-hidden="true"></span>
+                  <span>Dźwięki</span>
+                </button>
+                <button type="button" id="btn-calm-mode" class="workspace-radar-btn" aria-pressed="false" title="Tryb spokojny: ukrywa pigułki na kartach do momentu najechania myszką">
+                  <span class="ico" data-lucide-icon="eyeOff" data-lucide-size="13" aria-hidden="true"></span>
+                  <span>Spokojny</span>
+                </button>
+              </div>
+              <div class="workspace-density-group" role="group" aria-label="Rozmiar kafelków">
+                <button type="button" id="btn-density-s" class="density-btn" data-grid-density="s" aria-pressed="false" title="Małe kafelki (więcej komputerów na ekranie)">S</button>
+                <button type="button" id="btn-density-m" class="density-btn is-active" data-grid-density="m" aria-pressed="true" title="Średnie kafelki (domyślne)">M</button>
+                <button type="button" id="btn-density-l" class="density-btn" data-grid-density="l" aria-pressed="false" title="Duże kafelki (wyraźny podgląd)">L</button>
+              </div>
+            </div>
             <div id="stations-container" class="stations-grid"></div>
             <div id="marquee-box" class="marquee-box" hidden aria-hidden="true"></div>
           </div>
@@ -454,7 +544,7 @@
       </div>
     </div>
 
-    <!-- Wysuwany lewy panel boczny IT: Polityka sali i Narzędzia IT -->
+    <!-- Wysuwany panel boczny IT -->
     <aside id="it-sidebar" class="it-sidebar" aria-label="Polityka sali i Narzędzia IT">
       <div class="it-sidebar-header">
         <div>
@@ -468,10 +558,7 @@
           aria-label="Zamknij panel IT"
           title="Zamknij (Esc)"
         >
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="16" aria-hidden="true"></span>
         </button>
       </div>
 
@@ -554,7 +641,7 @@
         >
           <div class="it-policy-info">
             <strong>Wycisz audio w sali</strong>
-            <span>Natywne wyciszenie Core Audio (automatycznie odcisza przy Mikrofonie)</span>
+            <span>Natywne wyciszenie Core Audio (odcisza przy Mikrofonie)</span>
           </div>
           <span class="it-switch" aria-hidden="true"></span>
         </button>
@@ -564,17 +651,14 @@
           id="btn-open-lock-dialog"
           class="it-policy-card"
           aria-label="Zmień komunikat ekranu blokady"
-          title="Edytuj tekst wyświetlany uczniom po zablokowaniu ekranu"
+          title="Edytuj tekst wyświetlany uczniom podczas pauzy"
         >
           <div class="it-policy-info">
-            <strong>Komunikat ekranu blokady</strong>
-            <span>Zmień napis na ekranie po kliknięciu Zablokuj</span>
+            <strong>Komunikat ekranu pauzy</strong>
+            <span>Zmień napis i formę pauzy dla klasy</span>
           </div>
           <span class="it-policy-pill">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="4" y="11" width="16" height="10" rx="2" />
-              <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-            </svg>
+            <span class="ico" data-lucide-icon="lock" data-lucide-size="15" aria-hidden="true"></span>
           </span>
         </button>
       </div>
@@ -592,10 +676,7 @@
             <span>Wyłącz, uruchom ponownie, wyloguj lub wybudź komputery</span>
           </div>
           <span class="it-policy-pill">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-              <line x1="12" y1="2" x2="12" y2="12" />
-            </svg>
+            <span class="ico" data-lucide-icon="power" data-lucide-size="15" aria-hidden="true"></span>
           </span>
         </button>
 
@@ -608,15 +689,10 @@
         >
           <div class="it-policy-info">
             <strong>Zamknij przeglądarki</strong>
-            <span>Natychmiastowo zamyka wszystkie otwarte okna WWW uczniów</span>
+            <span>Natychmiast zamyka wszystkie otwarte okna WWW uczniów</span>
           </div>
           <span class="it-policy-pill">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <rect x="3" y="4" width="18" height="16" rx="2.5" />
-              <line x1="3" y1="9" x2="21" y2="9" />
-              <line x1="10" y1="12.5" x2="14" y2="16.5" />
-              <line x1="14" y1="12.5" x2="10" y2="16.5" />
-            </svg>
+            <span class="ico" data-lucide-icon="globe" data-lucide-size="15" aria-hidden="true"></span>
           </span>
         </button>
 
@@ -632,11 +708,7 @@
             <span>Zdalna aktualizacja agentów TablicaUczen do najnowszej wersji</span>
           </div>
           <span class="it-policy-pill">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="23 4 23 10 17 10" />
-              <polyline points="1 20 1 14 7 14" />
-              <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-            </svg>
+            <span class="ico" data-lucide-icon="refreshCw" data-lucide-size="15" aria-hidden="true"></span>
           </span>
         </button>
       </div>
@@ -644,15 +716,13 @@
 
     <div id="it-sidebar-backdrop" class="it-sidebar-backdrop" hidden aria-hidden="true"></div>
 
-    <!-- Wysuwana szuflada narzędzi -->
+    <!-- Wysuwana szuflada narzędzi / makr -->
     <aside id="macros-dock" class="macros-dock" aria-label="Narzędzia i skrypty">
       <div class="dock-header">
         <div>
           <h2 class="dock-title">
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="13 2 4 14 11 14 10 22 20 10 13 10 13 2" />
-            </svg>
-            <span>Narzędzia</span>
+            <span class="ico" data-lucide-icon="zap" data-lucide-size="16" aria-hidden="true"></span>
+            <span>Skrypty i makra</span>
           </h2>
           <p id="dock-scope-label" class="dock-scope">Zakres: Cała klasa</p>
         </div>
@@ -664,10 +734,7 @@
             aria-label="Dodaj własne makro"
             title="Dodaj własne makro"
           >
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
+            <span class="ico" data-lucide-icon="plus" data-lucide-size="15" aria-hidden="true"></span>
           </button>
           <button
             type="button"
@@ -676,24 +743,18 @@
             aria-label="Zamknij panel narzędzi"
             title="Zamknij (Esc)"
           >
-            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <line x1="18" y1="6" x2="6" y2="18" />
-              <line x1="6" y1="6" x2="18" y2="18" />
-            </svg>
+            <span class="ico" data-lucide-icon="x" data-lucide-size="16" aria-hidden="true"></span>
           </button>
         </div>
       </div>
 
       <div id="macro-category-tabs" class="macro-categories" role="tablist" aria-label="Kategorie narzędzi"></div>
-
       <div id="macros-list" class="macros-list"></div>
 
       <details id="dock-console-details" class="dock-console-details">
         <summary class="dock-console-summary">
           <span class="dock-console-summary-left">
-            <svg class="dock-console-chevron" viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="9 18 15 12 9 6" />
-            </svg>
+            <span class="ico dock-console-chevron" data-lucide-icon="chevronRight" data-lucide-size="14" aria-hidden="true"></span>
             <span>Logi</span>
             <span id="dock-log-count" class="dock-log-count" hidden>0</span>
           </span>
@@ -711,148 +772,168 @@
   <!-- Powiadomienia Toast -->
   <div id="toast-region" class="toast-region" aria-live="polite" aria-atomic="false"></div>
 
-  <!-- MODAL: Karta Focus stanowiska -->
+  <!-- MODAL: Focus stanowiska (zoptymalizowany pod 1366x768) -->
   <dialog id="dialog-focus" class="modal modal-xl" aria-labelledby="focus-title">
-    <div class="modal-header">
+    <div class="modal-header focus-header">
       <div class="focus-title-group">
-        <h2 id="focus-title">Stanowisko</h2>
-        <p id="focus-subtitle" class="modal-subtitle">—</p>
+        <div class="focus-nav-group" role="group" aria-label="Przełączanie stanowisk">
+          <button type="button" id="btn-focus-prev" class="btn btn-sm btn-icon btn-secondary btn-pill" aria-label="Poprzednie stanowisko" title="Poprzednie stanowisko online">
+            <span class="ico" data-lucide-icon="chevronLeft" data-lucide-size="15" aria-hidden="true"></span>
+          </button>
+          <button type="button" id="btn-focus-next" class="btn btn-sm btn-icon btn-secondary btn-pill" aria-label="Następne stanowisko" title="Następne stanowisko online">
+            <span class="ico" data-lucide-icon="chevronRight" data-lucide-size="15" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="focus-title-meta">
+          <h2 id="focus-title">Stanowisko</h2>
+          <p id="focus-subtitle" class="modal-subtitle">—</p>
+        </div>
+        <button type="button" id="btn-focus-next-hand" class="btn btn-sm btn-pill focus-next-hand-btn" hidden title="Opuść rękę i przejdź do następnego ucznia w kolejce">
+          <span class="ico" data-lucide-icon="hand" data-lucide-size="13" aria-hidden="true"></span>
+          <span id="focus-next-hand-label">Następna ręka</span>
+        </button>
       </div>
       <div class="modal-header-actions">
         <label class="control-switch" for="focus-control-toggle">
           <input type="checkbox" id="focus-control-toggle" />
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="m3 3 7.07 16.97 2.51-7.39 7.39-2.51L3 3z" />
-            <path d="m13 13 6 6" />
-          </svg>
-          <span>Przejmij sterowanie</span>
+          <span class="ico" data-lucide-icon="mousePointerClick" data-lucide-size="14" aria-hidden="true"></span>
+          <span>Steruj</span>
         </label>
         <button type="button" id="btn-focus-arrow-mode" class="btn btn-sm btn-secondary btn-pill" aria-pressed="false" title="Wskaż strzałką na ekranie ucznia, co ma kliknąć">
-          <span>↗ Wskaż strzałką</span>
+          <span class="ico" data-lucide-icon="arrowUpRight" data-lucide-size="14" aria-hidden="true"></span>
+          <span>Wskaż</span>
         </button>
         <button type="button" id="btn-focus-chat-toggle" class="btn btn-sm btn-secondary btn-pill" aria-pressed="false" title="Otwórz dwukierunkowy czat pomocy z uczniem">
-          <span>💬 Czat</span>
+          <span class="ico" data-lucide-icon="messageSquare" data-lucide-size="14" aria-hidden="true"></span>
+          <span>Czat</span>
           <span id="focus-chat-badge" class="btn-scope-tag" hidden>0</span>
         </button>
-        <button type="button" id="focus-btn-send-esc" class="btn btn-sm btn-secondary btn-pill" title="Wyślij klawisz Esc do stanowiska ucznia">
-          Esc
-        </button>
-        <button type="button" id="focus-btn-send-win" class="btn btn-sm btn-secondary btn-pill" title="Wyślij klawisz Start / Windows">
-          <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="3" y="3" width="8" height="8" rx="1" />
-            <rect x="13" y="3" width="8" height="8" rx="1" />
-            <rect x="3" y="13" width="8" height="8" rx="1" />
-            <rect x="13" y="13" width="8" height="8" rx="1" />
-          </svg>
-          <span>Win</span>
-        </button>
         <button type="button" id="focus-btn-lock" class="btn btn-sm btn-warn btn-pill" data-locked="false">
-          <svg class="icon-lock-closed" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="11" width="16" height="10" rx="2" />
-            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-          </svg>
-          <svg class="icon-lock-open" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="11" width="16" height="10" rx="2" />
-            <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
-          </svg>
+          <span class="ico icon-lock-closed" data-lucide-icon="lock" data-lucide-size="14" aria-hidden="true"></span>
+          <span class="ico icon-lock-open" data-lucide-icon="unlock" data-lucide-size="14" aria-hidden="true"></span>
           <span data-btn-label>Zablokuj</span>
         </button>
-        <button type="button" id="focus-btn-fullscreen" class="btn btn-sm btn-secondary btn-pill" title="Powiększ ekran ucznia na cały ekran (lub kliknij dwukrotnie obraz)">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="15 3 21 3 21 9" />
-            <polyline points="9 21 3 21 3 15" />
-            <line x1="21" y1="3" x2="14" y2="10" />
-            <line x1="3" y1="21" x2="10" y2="14" />
-          </svg>
-          <span data-btn-label>Pełny ekran</span>
+        <button type="button" id="btn-focus-zoom" class="btn btn-sm btn-icon btn-secondary btn-pill" aria-pressed="false" aria-label="Powiększenie 1:1" title="Przełącz podgląd: Dopasuj / 1:1">
+          <span class="ico icon-zoom-in" data-lucide-icon="zoomIn" data-lucide-size="15" aria-hidden="true"></span>
+          <span class="ico icon-zoom-out" data-lucide-icon="zoomOut" data-lucide-size="15" aria-hidden="true" hidden></span>
+        </button>
+        <button type="button" id="btn-focus-info-toggle" class="btn btn-sm btn-icon btn-secondary btn-pill" aria-pressed="false" aria-label="Szczegóły techniczne" title="Pokaż / ukryj szczegóły techniczne (CPU, RAM, IP, MAC)">
+          <span class="ico" data-lucide-icon="info" data-lucide-size="15" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="btn-focus-terminal-toggle" class="btn btn-sm btn-icon btn-secondary btn-pill" aria-pressed="false" aria-label="Mini-terminal zdalny" title="Pokaż / ukryj mini-terminal PowerShell / CMD">
+          <span class="ico" data-lucide-icon="terminal" data-lucide-size="15" aria-hidden="true"></span>
+        </button>
+        <button type="button" id="focus-btn-fullscreen" class="btn btn-sm btn-icon btn-secondary btn-pill" aria-label="Pełny ekran" title="Powiększ ekran ucznia na cały ekran">
+          <span class="ico" data-lucide-icon="maximize" data-lucide-size="15" aria-hidden="true"></span>
         </button>
         <button type="button" id="focus-close-btn" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij okno stanowiska" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </div>
     </div>
 
-    <div id="focus-metrics-bar" class="focus-metrics-bar">
-      <div class="metric-box">
-        <span class="metric-label">Aktywne okno</span>
+    <div id="focus-metrics-bar" class="focus-metrics-bar" hidden>
+      <div class="metric-chip metric-chip-wide">
+        <span class="metric-label">Okno</span>
         <strong id="focus-metric-window" class="metric-val">—</strong>
       </div>
-      <div class="metric-box">
+      <div class="metric-chip">
         <span class="metric-label">CPU</span>
         <strong id="focus-metric-cpu" class="metric-val">0%</strong>
       </div>
-      <div class="metric-box">
+      <div class="metric-chip">
         <span class="metric-label">RAM</span>
         <strong id="focus-metric-ram" class="metric-val">0%</strong>
       </div>
-      <div class="metric-box">
-        <span class="metric-label">Użytkownik / Sesja</span>
+      <div class="metric-chip">
+        <span class="metric-label">Użytkownik</span>
         <strong id="focus-metric-user" class="metric-val">—</strong>
       </div>
-      <div class="metric-box">
-        <span class="metric-label">Helper / Strumień</span>
+      <div class="metric-chip">
+        <span class="metric-label">Strumień</span>
         <strong id="focus-metric-stream" class="metric-val">—</strong>
       </div>
     </div>
 
     <div class="focus-body">
-      <div
-        id="focus-screen-stage"
-        class="focus-screen-stage"
-        tabindex="0"
-        aria-label="Ekran stanowiska ucznia"
-      >
-        <div id="focus-fullscreen-hud" class="focus-fullscreen-hud" hidden>
-          <span id="focus-fs-title" class="focus-fs-title">Stanowisko</span>
-          <button type="button" id="focus-fs-control-btn" class="btn btn-xs btn-secondary btn-pill">Sterowanie</button>
-          <button type="button" id="focus-fs-exit-btn" class="btn btn-xs btn-secondary btn-pill">Zamknij pełny ekran (Esc)</button>
-        </div>
-        <canvas id="focus-screen-canvas" class="focus-screen-img" aria-label="Podgląd pulpitu stanowiska ucznia" hidden></canvas>
-        <svg id="focus-arrow-overlay" class="focus-arrow-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" hidden aria-hidden="true"></svg>
-        <div id="focus-screen-empty" class="focus-screen-empty">
-          <svg viewBox="0 0 24 24" width="36" height="36" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="2" y="3" width="20" height="14" rx="2" />
-            <line x1="8" y1="21" x2="16" y2="21" />
-            <line x1="12" y1="17" x2="12" y2="21" />
-          </svg>
-          <p>Oczekiwanie na klatkę obrazu w trybie Focus...</p>
-        </div>
-        <div id="focus-control-banner" class="focus-control-banner" hidden>
-          Sterowanie aktywne — kliknij obraz i używaj myszy oraz klawiatury · Naciśnij Esc aby zwolnić kontrolę
-        </div>
-      </div>
+      <div class="focus-stage-split">
+        <div class="focus-stage-col">
+          <div
+            id="focus-screen-stage"
+            class="focus-screen-stage"
+            tabindex="0"
+            aria-label="Ekran stanowiska ucznia"
+          >
+            <div id="focus-fullscreen-hud" class="focus-fullscreen-hud" hidden>
+              <span id="focus-fs-title" class="focus-fs-title">Stanowisko</span>
+              <button type="button" id="focus-fs-control-btn" class="btn btn-xs btn-secondary btn-pill">Sterowanie</button>
+              <button type="button" id="focus-fs-exit-btn" class="btn btn-xs btn-secondary btn-pill">Zamknij pełny ekran (Esc)</button>
+            </div>
+            <canvas id="focus-screen-canvas" class="focus-screen-img" aria-label="Podgląd pulpitu stanowiska ucznia" hidden></canvas>
+            <svg id="focus-arrow-overlay" class="focus-arrow-overlay" viewBox="0 0 1000 1000" preserveAspectRatio="none" hidden aria-hidden="true"></svg>
+            <div id="focus-screen-empty" class="focus-screen-empty">
+              <span class="ico" data-lucide-icon="monitor" data-lucide-size="36" aria-hidden="true"></span>
+              <p>Oczekiwanie na klatkę obrazu w trybie Focus...</p>
+            </div>
+            <div id="focus-control-banner" class="focus-control-banner" hidden>
+              <span>Sterowanie aktywne · Esc zwalnia kontrolę</span>
+              <button type="button" id="focus-btn-send-esc" class="btn btn-xs btn-secondary btn-pill" title="Wyślij klawisz Esc do stanowiska ucznia">
+                Esc
+              </button>
+              <button type="button" id="focus-btn-send-win" class="btn btn-xs btn-secondary btn-pill" title="Wyślij klawisz Start / Windows">
+                <span class="ico" data-lucide-icon="grid" data-lucide-size="12" aria-hidden="true"></span>
+                <span>Win</span>
+              </button>
+            </div>
+          </div>
 
-      <div id="focus-arrow-bar" class="focus-arrow-bar" hidden>
-        <span class="focus-arrow-hint">Kliknij lub przeciągnij na podglądzie ekranu, aby wskazać element u ucznia:</span>
-        <input type="text" id="focus-arrow-label" maxlength="64" placeholder="Podpis (np. Kliknij tutaj)..." autocomplete="off" />
-        <select id="focus-arrow-color" aria-label="Kolor strzałki">
-          <option value="#f97316">Pomarańczowa</option>
-          <option value="#2563eb">Niebieska</option>
-          <option value="#16a34a">Zielona</option>
-          <option value="#dc2626">Czerwona</option>
-        </select>
-        <button type="button" id="btn-focus-arrow-clear" class="btn btn-xs btn-secondary btn-pill">Wyczyść strzałki</button>
-      </div>
+          <div id="focus-arrow-bar" class="focus-arrow-bar" hidden>
+            <span class="focus-arrow-hint">Kliknij lub przeciągnij na podglądzie ekranu:</span>
+            <input type="text" id="focus-arrow-label" maxlength="64" placeholder="Podpis (np. Kliknij tutaj)..." autocomplete="off" />
+            <select id="focus-arrow-color" aria-label="Kolor strzałki">
+              <option value="#f97316">Pomarańczowa</option>
+              <option value="#2563eb">Niebieska</option>
+              <option value="#16a34a">Zielona</option>
+              <option value="#dc2626">Czerwona</option>
+            </select>
+            <button type="button" id="btn-focus-arrow-clear" class="btn btn-xs btn-secondary btn-pill">Wyczyść strzałki</button>
+          </div>
+        </div>
 
-      <section id="focus-chat-panel" class="focus-chat-panel" aria-label="Czat pomocy z uczniem" hidden>
-        <div id="focus-chat-messages" class="focus-chat-messages" role="log" aria-live="polite"></div>
-        <form id="form-focus-chat" class="focus-chat-form">
-          <label for="input-focus-chat" class="visually-hidden">Wiadomość czatu do ucznia</label>
-          <input type="text" id="input-focus-chat" maxlength="500" placeholder="Napisz do ucznia w czacie pomocy (Enter = wyślij)..." autocomplete="off" />
-          <button type="submit" class="btn btn-sm btn-primary btn-pill">Wyślij</button>
-        </form>
-      </section>
+        <section id="focus-chat-panel" class="focus-chat-panel" aria-label="Czat pomocy z uczniem" hidden>
+          <div class="focus-chat-head">
+            <span class="ico" data-lucide-icon="messageSquare" data-lucide-size="14" aria-hidden="true"></span>
+            <strong>Czat pomocy</strong>
+          </div>
+          <div id="focus-chat-messages" class="focus-chat-messages" role="log" aria-live="polite"></div>
+          <form id="form-focus-chat" class="focus-chat-form">
+            <label for="input-focus-chat" class="visually-hidden">Wiadomość czatu do ucznia</label>
+            <input type="text" id="input-focus-chat" maxlength="500" placeholder="Napisz do ucznia..." autocomplete="off" />
+            <button type="submit" class="btn btn-sm btn-primary btn-pill">
+              <span class="ico" data-lucide-icon="send" data-lucide-size="13" aria-hidden="true"></span>
+            </button>
+          </form>
+        </section>
+      </div>
 
       <div class="focus-quick-chat-bar" aria-label="Szybka wiadomość i reakcje do ucznia">
         <div id="focus-quick-reactions" class="focus-quick-reactions" role="group" aria-label="Szybkie reakcje">
-          <button type="button" class="focus-react-btn is-good" data-focus-reaction="👍 Dobrze! Świetna robota!" title="Wyślij pochwałę 👍 Dobrze">👍 Dobrze</button>
-          <button type="button" class="focus-react-btn is-almost" data-focus-reaction="🤏 Prawie dobrze! Sprawdź jeszcze raz." title="Wyślij wskazówkę 🤏 Prawie">🤏 Prawie</button>
-          <button type="button" class="focus-react-btn is-bad" data-focus-reaction="❌ Źle — spróbuj jeszcze raz." title="Wyślij informację ❌ Źle">❌ Źle</button>
-          <button type="button" class="focus-react-btn" data-focus-reaction="💡 Spójrz na instrukcję krok po kroku." title="Przypomnij o instrukcji 💡">💡 Wskazówka</button>
-          <button type="button" class="focus-react-btn" data-focus-reaction="👀 Zwróć uwagę na zadanie!" title="Zwróć uwagę 👀">👀 Uwaga</button>
+          <button type="button" class="focus-react-btn is-good" data-focus-reaction="Dobrze! Świetna robota!" title="Wyślij pochwałę">
+            <span class="ico" data-lucide-icon="thumbsUp" data-lucide-size="13" aria-hidden="true"></span>
+            <span>Dobrze</span>
+          </button>
+          <button type="button" class="focus-react-btn is-almost" data-focus-reaction="Prawie dobrze! Sprawdź jeszcze raz." title="Wyślij wskazówkę">
+            <span class="ico" data-lucide-icon="sparkles" data-lucide-size="13" aria-hidden="true"></span>
+            <span>Prawie</span>
+          </button>
+          <button type="button" class="focus-react-btn is-bad" data-focus-reaction="Sprawdź to jeszcze raz i spróbuj ponownie." title="Poproś o poprawę">
+            <span class="ico" data-lucide-icon="alertTriangle" data-lucide-size="13" aria-hidden="true"></span>
+            <span>Popraw</span>
+          </button>
+          <button type="button" class="focus-react-btn" data-focus-reaction="Spójrz na instrukcję krok po kroku." title="Przypomnij o instrukcji">
+            <span class="ico" data-lucide-icon="lightbulb" data-lucide-size="13" aria-hidden="true"></span>
+            <span>Wskazówka</span>
+          </button>
         </div>
         <form id="focus-msg-form" class="focus-msg-form">
           <label for="focus-msg-input" class="visually-hidden">Wiadomość do ucznia</label>
@@ -860,80 +941,78 @@
             type="text"
             id="focus-msg-input"
             maxlength="180"
-            placeholder="Napisz wiadomość do ucznia (Enter = wyślij)..."
+            placeholder="Krótki komunikat na górze ekranu ucznia (Enter)..."
             autocomplete="off"
             spellcheck="true"
             enterkeyhint="send"
           />
           <button type="submit" class="btn btn-sm btn-primary btn-pill">
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M22 2 11 13" />
-              <path d="m22 2-7 20-4-9-9-4Z" />
-            </svg>
+            <span class="ico" data-lucide-icon="send" data-lucide-size="13" aria-hidden="true"></span>
             <span>Wyślij</span>
           </button>
         </form>
       </div>
 
-      <section class="focus-terminal-pane" aria-label="Mini-terminal stanowiska">
-        <div class="terminal-toolbar">
-          <div class="terminal-title">
-            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polyline points="4 17 10 11 4 5" />
-              <line x1="12" y1="19" x2="20" y2="19" />
-            </svg>
+      <details id="focus-terminal-details" class="focus-terminal-pane" hidden>
+        <summary class="terminal-summary">
+          <span class="terminal-title">
+            <span class="ico details-chevron" data-lucide-icon="chevronRight" data-lucide-size="14" aria-hidden="true"></span>
+            <span class="ico" data-lucide-icon="terminal" data-lucide-size="14" aria-hidden="true"></span>
             <strong>Mini-terminal zdalny</strong>
-          </div>
-          <div class="terminal-selectors">
-            <div class="inline-field">
-              <label for="focus-term-context">Kontekst</label>
-              <select id="focus-term-context" name="context">
-                <option value="user">USER (Sesja ucznia)</option>
-                <option value="system">SYSTEM (Usługa)</option>
-              </select>
+          </span>
+          <span class="terminal-summary-hint">PowerShell / CMD</span>
+        </summary>
+        <div class="terminal-body">
+          <div class="terminal-toolbar">
+            <div class="terminal-selectors">
+              <div class="inline-field">
+                <label for="focus-term-context">Kontekst</label>
+                <select id="focus-term-context" name="context">
+                  <option value="user">USER (Sesja ucznia)</option>
+                  <option value="system">SYSTEM (Usługa)</option>
+                </select>
+              </div>
+              <div class="inline-field">
+                <label for="focus-term-shell">Powłoka</label>
+                <select id="focus-term-shell" name="shell">
+                  <option value="power_shell">PowerShell</option>
+                  <option value="cmd">CMD</option>
+                </select>
+              </div>
+              <button type="button" id="focus-btn-diag" class="btn btn-xs btn-secondary btn-pill" title="Pobierz raport diagnostyczny stacji i ostatnie logi agenta">Diagnostyka</button>
+              <button type="button" id="focus-term-clear" class="btn btn-xs btn-ghost btn-pill">Wyczyść</button>
             </div>
-            <div class="inline-field">
-              <label for="focus-term-shell">Powłoka</label>
-              <select id="focus-term-shell" name="shell">
-                <option value="power_shell">PowerShell</option>
-                <option value="cmd">CMD</option>
-              </select>
-            </div>
-            <button type="button" id="focus-btn-diag" class="btn btn-xs btn-secondary" title="Pobierz raport diagnostyczny stacji i ostatnie logi agenta">Diagnostyka</button>
-            <button type="button" id="focus-term-clear" class="btn btn-xs btn-ghost">Wyczyść</button>
           </div>
-        </div>
 
-        <div id="focus-term-output" class="console-log terminal-output" role="log" aria-live="off">
-          <div class="console-line is-meta">Wpisz polecenie poniżej i naciśnij Enter. Strzałki ↑ / ↓ przywołują historię.</div>
-        </div>
+          <div id="focus-term-output" class="console-log terminal-output" role="log" aria-live="off">
+            <div class="console-line is-meta">Wpisz polecenie poniżej i naciśnij Enter. Strzałki ↑ / ↓ przywołują historię.</div>
+          </div>
 
-        <form id="focus-term-form" class="terminal-input-row">
-          <label for="focus-term-input" class="visually-hidden">Polecenie PowerShell lub CMD</label>
-          <span id="focus-term-prompt" class="terminal-prompt" aria-hidden="true">PS USER&gt;</span>
-          <input
-            type="text"
-            id="focus-term-input"
-            name="script"
-            placeholder="np. Get-Process | Select-Object -First 10 Name,CPU"
-            autocomplete="off"
-            autocorrect="off"
-            autocapitalize="none"
-            spellcheck="false"
-            enterkeyhint="send"
-          />
-          <button type="submit" class="btn btn-sm btn-primary btn-pill">
-            <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <polygon points="6 4 20 12 6 20 6 4" />
-            </svg>
-            <span>Wykonaj</span>
-          </button>
-        </form>
-      </section>
+          <form id="focus-term-form" class="terminal-input-row">
+            <label for="focus-term-input" class="visually-hidden">Polecenie PowerShell lub CMD</label>
+            <span id="focus-term-prompt" class="terminal-prompt" aria-hidden="true">PS USER&gt;</span>
+            <input
+              type="text"
+              id="focus-term-input"
+              name="script"
+              placeholder="np. Get-Process | Select-Object -First 10 Name,CPU"
+              autocomplete="off"
+              autocorrect="off"
+              autocapitalize="none"
+              spellcheck="false"
+              enterkeyhint="send"
+            />
+            <button type="submit" class="btn btn-sm btn-primary btn-pill">
+              <span class="ico" data-lucide-icon="play" data-lucide-size="13" aria-hidden="true"></span>
+              <span>Wykonaj</span>
+            </button>
+          </form>
+        </div>
+      </details>
     </div>
   </dialog>
 
-  <!-- MODAL: Konfiguracja komunikatu blokady -->
+  <!-- MODAL: Pauza -->
   <dialog id="dialog-lock" class="modal" closedby="any" aria-labelledby="dialog-lock-title">
     <div class="modal-header">
       <div>
@@ -942,10 +1021,7 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -977,24 +1053,18 @@
       </label>
       <div class="modal-footer">
         <button type="button" id="btn-dialog-unlock" class="btn btn-success btn-pill">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="11" width="16" height="10" rx="2" />
-            <path d="M8 11V7a4 4 0 0 1 7.6-1.7" />
-          </svg>
+          <span class="ico" data-lucide-icon="unlock" data-lucide-size="15" aria-hidden="true"></span>
           <span>Odblokuj cel</span>
         </button>
         <button type="submit" class="btn btn-warn btn-pill" autofocus>
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <rect x="4" y="11" width="16" height="10" rx="2" />
-            <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-          </svg>
-          <span>Zablokuj teraz</span>
+          <span class="ico" data-lucide-icon="pause" data-lucide-size="15" aria-hidden="true"></span>
+          <span>Włącz pauzę</span>
         </button>
       </div>
     </form>
   </dialog>
 
-  <!-- MODAL: Dyskretna wiadomość dla ucznia (bez blokady ekranu) -->
+  <!-- MODAL: Dyskretna wiadomość dla ucznia -->
   <dialog id="dialog-message" class="modal" closedby="any" aria-labelledby="dialog-message-title">
     <div class="modal-header">
       <div>
@@ -1003,24 +1073,14 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
     <form id="form-message" class="modal-form">
       <div class="field-group">
         <label for="student-message-input">Treść powiadomienia (nie przerywa pracy ucznia)</label>
-        <input
-          type="text"
-          id="student-message-input"
-          name="message"
-          maxlength="240"
-          required
-          value="Zaraz podejdę i pomogę."
-        />
+        <input type="text" id="student-message-input" name="message" maxlength="240" required value="Zaraz podejdę i pomogę." />
       </div>
       <div class="preset-chips" role="group" aria-label="Szybkie odpowiedzi">
         <button type="button" class="chip-btn" data-message-preset="Zaraz podejdę i pomogę.">Zaraz podejdę</button>
@@ -1037,21 +1097,18 @@
             <option value="25">25 sekund</option>
           </select>
         </div>
-        <label class="checkbox-inline" for="student-message-clear-hand" style="display:flex;align-items:center;gap:8px;margin-top:20px;cursor:pointer;">
+        <label class="checkbox-row checkbox-inline-offset" for="student-message-clear-hand">
           <input type="checkbox" id="student-message-clear-hand" checked />
           <span>Opuść podniesioną rękę po wysłaniu</span>
         </label>
       </div>
       <div class="modal-footer">
         <button type="button" id="btn-lower-hands" class="btn btn-secondary btn-pill" title="Opuść podniesione ręce na docelowych stanowiskach">
-          <span aria-hidden="true">✋</span>
+          <span class="ico" data-lucide-icon="hand" data-lucide-size="14" aria-hidden="true"></span>
           <span>Opuść ręce</span>
         </button>
         <button type="submit" class="btn btn-primary btn-pill" autofocus>
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M22 2 11 13" />
-            <path d="m22 2-7 20-4-9-9-4Z" />
-          </svg>
+          <span class="ico" data-lucide-icon="send" data-lucide-size="14" aria-hidden="true"></span>
           <span>Wyślij wiadomość</span>
         </button>
       </div>
@@ -1067,10 +1124,7 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1119,11 +1173,7 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary btn-pill" data-close-dialog="dialog-send-file">Anuluj</button>
         <button type="submit" id="btn-submit-send-file" class="btn btn-primary btn-pill">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="17 8 12 3 7 8" />
-            <line x1="12" y1="3" x2="12" y2="15" />
-          </svg>
+          <span class="ico" data-lucide-icon="fileUp" data-lucide-size="15" aria-hidden="true"></span>
           <span>Wyślij plik</span>
         </button>
       </div>
@@ -1139,10 +1189,7 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1153,11 +1200,7 @@
           <input type="text" id="collect-subpath" name="source_subpath" placeholder="np. Sprawdzian albo puste dla Pulpitu" />
         </div>
         <button type="submit" id="btn-submit-collect" class="btn btn-primary btn-pill">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-            <polyline points="7 10 12 15 17 10" />
-            <line x1="12" y1="15" x2="12" y2="3" />
-          </svg>
+          <span class="ico" data-lucide-icon="folderDown" data-lucide-size="15" aria-hidden="true"></span>
           <span>Zbierz teraz</span>
         </button>
       </div>
@@ -1174,8 +1217,8 @@
       <div class="collect-preview-head">
         <strong id="collect-preview-title" class="collect-preview-title">Podgląd pliku</strong>
         <div class="collect-preview-actions">
-          <button type="button" id="btn-collect-preview-prev" class="btn btn-xs btn-secondary btn-pill" title="Poprzedni plik">◀ Poprzedni</button>
-          <button type="button" id="btn-collect-preview-next" class="btn btn-xs btn-secondary btn-pill" title="Następny plik">Następny ▶</button>
+          <button type="button" id="btn-collect-preview-prev" class="btn btn-xs btn-secondary btn-pill" title="Poprzedni plik">Poprzedni</button>
+          <button type="button" id="btn-collect-preview-next" class="btn btn-xs btn-secondary btn-pill" title="Następny plik">Następny</button>
           <a id="btn-collect-preview-download" class="btn btn-xs btn-secondary btn-pill" href="#" download>Pobierz</a>
           <button type="button" id="btn-collect-preview-close" class="btn btn-xs btn-ghost btn-pill">Zamknij podgląd</button>
         </div>
@@ -1193,10 +1236,7 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1218,18 +1258,10 @@
         </div>
         <div class="field-group flex-1">
           <label for="launch-custom-value">Adres URL lub ścieżka programu</label>
-          <input
-            type="text"
-            id="launch-custom-value"
-            name="value"
-            required
-            placeholder="https://... lub np. code.exe"
-          />
+          <input type="text" id="launch-custom-value" name="value" required placeholder="https://... lub np. code.exe" />
         </div>
         <button type="submit" class="btn btn-primary btn-pill">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polygon points="6 4 20 12 6 20 6 4" />
-          </svg>
+          <span class="ico" data-lucide-icon="play" data-lucide-size="14" aria-hidden="true"></span>
           <span>Uruchom</span>
         </button>
       </div>
@@ -1245,10 +1277,7 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1260,10 +1289,7 @@
           <span id="wol-status-text">Wysyła pakiet Magic Packet LAN (wymaga włączonego WoL w BIOS-ie).</span>
         </div>
         <button type="button" id="btn-wol-wake" class="btn btn-primary btn-pill">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-            <line x1="12" y1="2" x2="12" y2="12" />
-          </svg>
+          <span class="ico" data-lucide-icon="power" data-lucide-size="15" aria-hidden="true"></span>
           <span>Włącz (WoL)</span>
         </button>
       </div>
@@ -1276,26 +1302,17 @@
         <legend>Wybierz akcję zasilania</legend>
         <label class="radio-card">
           <input type="radio" name="power_action" value="logoff" />
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-            <circle cx="12" cy="7" r="4" />
-          </svg>
+          <span class="ico" data-lucide-icon="logOut" data-lucide-size="16" aria-hidden="true"></span>
           <span>Wyloguj ucznia (logoff)</span>
         </label>
         <label class="radio-card">
           <input type="radio" name="power_action" value="restart" checked />
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="23 4 23 10 17 10" />
-            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10" />
-          </svg>
+          <span class="ico" data-lucide-icon="refreshCw" data-lucide-size="16" aria-hidden="true"></span>
           <span>Uruchom ponownie (restart)</span>
         </label>
         <label class="radio-card">
           <input type="radio" name="power_action" value="shutdown" />
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M18.36 6.64a9 9 0 1 1-12.73 0" />
-            <line x1="12" y1="2" x2="12" y2="12" />
-          </svg>
+          <span class="ico" data-lucide-icon="power" data-lucide-size="16" aria-hidden="true"></span>
           <span>Wyłącz komputer (shutdown)</span>
         </label>
       </fieldset>
@@ -1321,10 +1338,7 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1336,11 +1350,7 @@
           <p id="ota-meta-info" class="muted-text mono-text">Gotowy do wywołania aktualizacji.</p>
         </div>
         <button type="button" id="btn-trigger-ota" class="btn btn-primary btn-pill">
-          <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="23 4 23 10 17 10" />
-            <polyline points="1 20 1 14 7 14" />
-            <path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15" />
-          </svg>
+          <span class="ico" data-lucide-icon="refreshCw" data-lucide-size="15" aria-hidden="true"></span>
           <span>Wyślij aktualizację OTA</span>
         </button>
       </div>
@@ -1372,10 +1382,7 @@
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1384,11 +1391,7 @@
       <section class="pairing-hero-card" aria-labelledby="pairing-hero-heading">
         <div class="pairing-hero-head">
           <div class="pairing-hero-icon" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
+            <span class="ico" data-lucide-icon="download" data-lucide-size="22" aria-hidden="true"></span>
           </div>
           <div>
             <h3 id="pairing-hero-heading">Gotowy plik dla ucznia (1 kliknięcie)</h3>
@@ -1425,11 +1428,7 @@
 
         <div class="pairing-hero-actions">
           <button type="button" id="btn-download-agent" class="btn btn-primary btn-lg btn-pill">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-              <polyline points="7 10 12 15 17 10" />
-              <line x1="12" y1="15" x2="12" y2="3" />
-            </svg>
+            <span class="ico" data-lucide-icon="download" data-lucide-size="17" aria-hidden="true"></span>
             <span>Pobierz TablicaUczen.exe</span>
           </button>
           <p id="pair-download-note" class="pairing-download-note">
@@ -1440,9 +1439,7 @@
 
       <details class="advanced-details">
         <summary>
-          <svg class="details-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <polyline points="9 18 15 12 9 6" />
-          </svg>
+          <span class="ico details-chevron" data-lucide-icon="chevronRight" data-lucide-size="16" aria-hidden="true"></span>
           <span>Opcje zaawansowane i parowanie ręczne</span>
         </summary>
 
@@ -1474,23 +1471,12 @@
               </div>
               <div class="secret-actions">
                 <button type="button" id="btn-toggle-psk" class="btn btn-sm btn-secondary btn-pill" aria-pressed="false">
-                  <svg class="icon-svg icon-eye-open" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z" />
-                    <circle cx="12" cy="12" r="3" />
-                  </svg>
-                  <svg class="icon-svg icon-eye-closed" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />
-                    <path d="M10.73 5.08A10.43 10.43 0 0 1 12 5c6.5 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />
-                    <path d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3.5 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />
-                    <line x1="2" y1="2" x2="22" y2="22" />
-                  </svg>
+                  <span class="ico icon-eye-open" data-lucide-icon="eye" data-lucide-size="14" aria-hidden="true"></span>
+                  <span class="ico icon-eye-closed" data-lucide-icon="eyeOff" data-lucide-size="14" aria-hidden="true"></span>
                   <span data-btn-label>Pokaż</span>
                 </button>
                 <button type="button" id="btn-copy-psk" class="btn btn-sm btn-secondary btn-pill">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="9" y="9" width="13" height="13" rx="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
+                  <span class="ico" data-lucide-icon="copy" data-lucide-size="14" aria-hidden="true"></span>
                   <span>Kopiuj</span>
                 </button>
               </div>
@@ -1503,10 +1489,7 @@
               </div>
               <div class="secret-actions">
                 <button type="button" id="btn-copy-cert" class="btn btn-sm btn-secondary btn-pill">
-                  <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <rect x="9" y="9" width="13" height="13" rx="2" />
-                    <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                  </svg>
+                  <span class="ico" data-lucide-icon="copy" data-lucide-size="14" aria-hidden="true"></span>
                   <span>Kopiuj</span>
                 </button>
               </div>
@@ -1517,10 +1500,7 @@
             <div class="install-cmd-head">
               <h3>Komenda instalacji w pracowni LAN</h3>
               <button type="button" id="btn-copy-cmd-lan" class="btn btn-sm btn-secondary btn-pill">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                </svg>
+                <span class="ico" data-lucide-icon="copy" data-lucide-size="14" aria-hidden="true"></span>
                 <span>Kopiuj komendę LAN</span>
               </button>
             </div>
@@ -1531,10 +1511,7 @@
             <div class="install-cmd-head">
               <h3>Komenda instalacji przez Tailscale / Internet</h3>
               <button type="button" id="btn-copy-cmd-tailscale" class="btn btn-sm btn-secondary btn-pill">
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <rect x="9" y="9" width="13" height="13" rx="2" />
-                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1" />
-                </svg>
+                <span class="ico" data-lucide-icon="copy" data-lucide-size="14" aria-hidden="true"></span>
                 <span>Kopiuj komendę Tailscale</span>
               </button>
             </div>
@@ -1550,14 +1527,11 @@
     <div class="modal-header">
       <div>
         <h2 id="dialog-new-macro-title">Dodaj własne makro</h2>
-        <p class="modal-subtitle">Zostanie zapisane na serwerze i przypięte w Docku Makr</p>
+        <p class="modal-subtitle">Zostanie zapisane na serwerze i przypięte w panelu skryptów</p>
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1610,30 +1584,23 @@
       <div class="modal-footer">
         <button type="button" class="btn btn-secondary btn-pill" data-close-dialog="dialog-new-macro">Anuluj</button>
         <button type="submit" class="btn btn-primary btn-pill">
-          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />
-            <polyline points="17 21 17 13 7 13 7 21" />
-            <polyline points="7 3 7 8 15 8" />
-          </svg>
+          <span class="ico" data-lucide-icon="save" data-lucide-size="14" aria-hidden="true"></span>
           <span>Zapisz makro</span>
         </button>
       </div>
     </form>
   </dialog>
 
-  <!-- MODAL: Instrukcja krok po kroku po prawej stronie ekranu uczniów -->
+  <!-- MODAL: Instrukcja krok po kroku -->
   <dialog id="dialog-steps" class="modal" closedby="any" aria-labelledby="dialog-steps-title">
     <div class="modal-header">
       <div>
         <h2 id="dialog-steps-title">Instrukcja krok po kroku</h2>
-        <p class="modal-subtitle">Wyświetla się po prawej stronie ekranu uczniów jako interaktywna lista — uczniowie mogą odhaczać wykonane kroki.</p>
+        <p class="modal-subtitle">Wyświetla się po prawej stronie ekranu uczniów jako interaktywna lista do odhaczania.</p>
       </div>
       <form method="dialog">
         <button type="submit" id="btn-close-steps" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1659,7 +1626,7 @@
 
       <div class="field-group">
         <div class="steps-list-head">
-          <label>Lista kroków (kliknij numer po lewej, aby podświetlić bieżący krok na żywo)</label>
+          <label>Lista kroków (kliknij numer, aby podświetlić bieżący krok na żywo)</label>
           <button type="button" id="btn-add-step" class="btn btn-xs btn-secondary btn-pill">+ Dodaj krok</button>
         </div>
         <div id="steps-progress-summary" class="steps-progress-summary" hidden></div>
@@ -1674,7 +1641,7 @@
               <label for="steps-template-name-input">Nazwa szablonu w bibliotece</label>
               <input type="text" id="steps-template-name-input" maxlength="80" placeholder="np. Lekcja 5: Arkusze kalkulacyjne" />
             </div>
-            <div class="field-group" style="width: 140px">
+            <div class="field-group field-narrow">
               <label for="steps-template-timer-input">Minutnik (min)</label>
               <input type="number" id="steps-template-timer-input" min="0" max="90" placeholder="np. 15" />
             </div>
@@ -1701,14 +1668,11 @@
     <div class="modal-header">
       <div>
         <h2 id="dialog-timer-title">Minutnik lekcyjny</h2>
-        <p class="modal-subtitle">Odliczanie wyświetla się w lewym/górnym rogu ekranu uczniów z ostrzeżeniem poniżej 60 sekund.</p>
+        <p class="modal-subtitle">Odliczanie wyświetla się na ekranie uczniów z ostrzeżeniem poniżej 60 sekund.</p>
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1725,7 +1689,7 @@
       </div>
 
       <div class="row-fields">
-        <div class="field-group" style="width: 130px">
+        <div class="field-group field-narrow">
           <label for="timer-minutes-input">Czas (minuty)</label>
           <input type="number" id="timer-minutes-input" min="1" max="90" value="15" />
         </div>
@@ -1738,8 +1702,8 @@
       <div class="field-group">
         <label for="timer-finish-action">Akcja automatyczna po osiągnięciu 00:00</label>
         <select id="timer-finish-action">
-          <option value="none">Tylko powiadomienie dźwiękowe/wizualne</option>
-          <option value="lock_screens">Zablokuj ekrany klasy</option>
+          <option value="none">Tylko powiadomienie wizualne</option>
+          <option value="lock_screens">Włącz pauzę na ekranach klasy</option>
           <option value="collect_files">Zbierz prace z Pulpitu uczniów</option>
         </select>
       </div>
@@ -1763,14 +1727,11 @@
     <div class="modal-header">
       <div>
         <h2 id="dialog-poll-title">Szybka ankieta / Termometr zrozumienia</h2>
-        <p class="modal-subtitle">Uczniowie odpowiadają jednym kliknięciem w lekkim okienku. Kliknij nazwę stanowiska przy odpowiedzi, aby podejrzeć lub zaznaczyć grupę.</p>
+        <p class="modal-subtitle">Uczniowie odpowiadają jednym kliknięciem. Kliknij nazwę stanowiska, aby podejrzeć lub zaznaczyć grupę.</p>
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1778,7 +1739,7 @@
     <div class="modal-form">
       <div id="poll-create-section">
         <div class="poll-presets">
-          <button type="button" class="btn btn-xs btn-secondary btn-pill" data-poll-preset="thermometer">Termometr zrozumienia (Rozumiem / Trochę / Pomocy)</button>
+          <button type="button" class="btn btn-xs btn-secondary btn-pill" data-poll-preset="thermometer">Termometr zrozumienia</button>
           <button type="button" class="btn btn-xs btn-secondary btn-pill" data-poll-preset="yes_no">Tak / Nie</button>
           <button type="button" class="btn btn-xs btn-secondary btn-pill" data-poll-preset="abcd">Test A / B / C / D</button>
         </div>
@@ -1811,7 +1772,7 @@ Potrzebuję pomocy</textarea>
     </div>
   </dialog>
 
-  <!-- MODAL: Meldunek ucznia (Imię i nazwisko) -->
+  <!-- MODAL: Meldunek ucznia -->
   <dialog id="dialog-checkin" class="modal" closedby="any" aria-labelledby="dialog-checkin-title">
     <div class="modal-header">
       <div>
@@ -1820,10 +1781,7 @@ Potrzebuję pomocy</textarea>
       </div>
       <form method="dialog">
         <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <line x1="18" y1="6" x2="6" y2="18" />
-            <line x1="6" y1="6" x2="18" y2="18" />
-          </svg>
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
         </button>
       </form>
     </div>
@@ -1843,7 +1801,7 @@ Potrzebuję pomocy</textarea>
     </div>
   </dialog>
 
-  <!-- MODAL: Zmiana podpisu ucznia (zamiast window.prompt) -->
+  <!-- MODAL: Zmiana podpisu ucznia -->
   <dialog id="dialog-rename-student" class="modal" closedby="any" aria-labelledby="dialog-rename-student-title">
     <div class="modal-header">
       <div>
@@ -1851,7 +1809,9 @@ Potrzebuję pomocy</textarea>
         <p id="rename-student-station-label" class="modal-subtitle">Stanowisko</p>
       </div>
       <form method="dialog">
-        <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">×</button>
+        <button type="submit" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij" title="Zamknij">
+          <span class="ico" data-lucide-icon="x" data-lucide-size="18" aria-hidden="true"></span>
+        </button>
       </form>
     </div>
     <form id="form-rename-student" class="modal-form">
@@ -1866,15 +1826,29 @@ Potrzebuję pomocy</textarea>
     </form>
   </dialog>
 
-  <!-- Kontekstowy pasek zaznaczenia (widoczny tylko gdy zaznaczono >= 1 stanowisko) -->
+  <!-- Pływający dock zaznaczenia -->
   <div id="selection-action-bar" class="selection-action-bar" role="region" aria-label="Akcje dla zaznaczonych stanowisk" hidden>
     <strong id="selection-action-count">Zaznaczono: 0</strong>
     <div class="selection-action-buttons">
-      <button type="button" id="btn-sel-pause" class="btn btn-sm btn-secondary btn-pill">Pauza</button>
-      <button type="button" id="btn-sel-message" class="btn btn-sm btn-secondary btn-pill">Wiadomość</button>
-      <button type="button" id="btn-sel-send-file" class="btn btn-sm btn-secondary btn-pill">Wyślij plik</button>
-      <button type="button" id="btn-sel-power" class="btn btn-sm btn-danger btn-pill">⏻ Wyłącz</button>
-      <button type="button" id="btn-sel-clear" class="btn btn-sm btn-ghost btn-pill">Wyczyść ×</button>
+      <button type="button" id="btn-sel-pause" class="btn btn-sm btn-dock btn-pill">
+        <span class="ico" data-lucide-icon="pause" data-lucide-size="13" aria-hidden="true"></span>
+        <span>Pauza</span>
+      </button>
+      <button type="button" id="btn-sel-message" class="btn btn-sm btn-dock btn-pill">
+        <span class="ico" data-lucide-icon="messageSquare" data-lucide-size="13" aria-hidden="true"></span>
+        <span>Wiadomość</span>
+      </button>
+      <button type="button" id="btn-sel-send-file" class="btn btn-sm btn-dock btn-pill">
+        <span class="ico" data-lucide-icon="fileUp" data-lucide-size="13" aria-hidden="true"></span>
+        <span>Wyślij plik</span>
+      </button>
+      <button type="button" id="btn-sel-power" class="btn btn-sm btn-danger btn-pill">
+        <span class="ico" data-lucide-icon="power" data-lucide-size="13" aria-hidden="true"></span>
+        <span>Wyłącz</span>
+      </button>
+      <button type="button" id="btn-sel-clear" class="btn btn-sm btn-dock-ghost btn-pill">
+        <span class="ico" data-lucide-icon="x" data-lucide-size="14" aria-hidden="true"></span>
+      </button>
     </div>
   </div>
 
@@ -1892,6 +1866,23 @@ Potrzebuję pomocy</textarea>
       <kbd class="command-palette-kbd">Esc</kbd>
     </div>
     <div id="command-palette-list" class="command-palette-list" role="listbox" aria-label="Wyniki poleceń"></div>
+  </dialog>
+
+  <dialog id="dialog-offtask-config" class="app-dialog" aria-labelledby="dialog-offtask-title">
+    <div class="dialog-header">
+      <h2 id="dialog-offtask-title">Radar rozproszenia (Off-task)</h2>
+      <button type="button" id="btn-close-offtask-config" class="btn btn-sm btn-icon btn-ghost" aria-label="Zamknij">
+        <span class="ico" data-lucide-icon="x" data-lucide-size="16" aria-hidden="true"></span>
+      </button>
+    </div>
+    <form id="form-offtask-config" method="dialog" class="dialog-body">
+      <label for="offtask-keywords-input" class="field-label">Słowa kluczowe w tytule okna (oddzielone przecinkami):</label>
+      <textarea id="offtask-keywords-input" class="field-input" rows="4" placeholder="youtube, discord, tiktok, steam..."></textarea>
+      <div class="dialog-footer">
+        <button type="button" id="btn-cancel-offtask-config" class="btn btn-secondary">Anuluj</button>
+        <button type="submit" id="btn-save-offtask-config" class="btn btn-primary">Zapisz</button>
+      </div>
+    </form>
   </dialog>
 
   <script type="module" src="/src/main.ts"></script>

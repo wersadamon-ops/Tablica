@@ -10,6 +10,7 @@ mod student_hud;
 mod student_poll;
 mod student_submit;
 mod ui_locator;
+pub mod ui_theme;
 mod user_ops;
 mod voice_player;
 

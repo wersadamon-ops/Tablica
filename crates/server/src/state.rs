@@ -23,8 +23,8 @@ use crate::config::ServerPaths;
 
 pub type SharedState = Arc<RwLock<AppState>>;
 
-const FOCUS_STREAM_WIDTH: u32 = 1600;
-const FOCUS_STREAM_QUALITY: u8 = 78;
+const FOCUS_STREAM_WIDTH: u32 = 1920;
+const FOCUS_STREAM_QUALITY: u8 = 86;
 const FOCUS_STREAM_INTERVAL_MS: u64 = 66;
 
 const NONCE_RETENTION_MS: i64 = 300_000;
@@ -95,6 +95,7 @@ pub struct AppState {
     pub input_routes: Arc<RwLock<HashMap<String, mpsc::Sender<ServerCommand>>>>,
     pub latest_frames: Arc<RwLock<HashMap<String, StoredFrame>>>,
     pub ota_pending: HashMap<String, PendingOta>,
+    pub auto_ota_attempted: std::collections::HashSet<String>,
     pub used_nonces: HashMap<String, i64>,
     pub macros: Vec<MacroPreset>,
     pub quick_apps: Vec<QuickApp>,
@@ -233,6 +234,7 @@ impl AppState {
             input_routes: Arc::new(RwLock::new(HashMap::new())),
             latest_frames: Arc::new(RwLock::new(HashMap::new())),
             ota_pending: HashMap::new(),
+            auto_ota_attempted: std::collections::HashSet::new(),
             used_nonces: HashMap::new(),
             macros,
             quick_apps: default_quick_apps(),
