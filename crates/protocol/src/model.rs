@@ -818,6 +818,8 @@ pub struct StationSummary {
     #[serde(default)]
     pub work_submitted_count: u16,
     #[serde(default)]
+    pub screen_blanked: bool,
+    #[serde(default)]
     pub mac_addr: String,
     pub agent_version: String,
     pub stream_mode: StreamMode,

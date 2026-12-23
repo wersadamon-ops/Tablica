@@ -124,6 +124,7 @@ export interface StationCardRefs {
   placeholderText: HTMLSpanElement;
   activeWin: HTMLSpanElement;
   streamBadge: HTMLSpanElement;
+  screenBlankedOverlay: HTMLDivElement;
   hoverLockBtn: HTMLButtonElement;
   hoverLockClosedIcon: SVGSVGElement;
   hoverLockOpenIcon: SVGSVGElement;

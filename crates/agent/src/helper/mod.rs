@@ -417,11 +417,13 @@ async fn run_helper() -> anyhow::Result<()> {
 
     let guard_task = tokio::spawn(content_guard.clone().run_loop(shutdown_rx.clone()));
 
+    let capture_blocked = Arc::new(AtomicBool::new(false));
     let telemetry_task = tokio::spawn(run_telemetry_loop(
         os_user.clone(),
         lock_ctrl.clone(),
         hud_ctrl.clone(),
         stream_ctrl.clone(),
+        capture_blocked.clone(),
         telemetry_notify.clone(),
         out_tx.clone(),
         shutdown_rx.clone(),
@@ -429,10 +431,11 @@ async fn run_helper() -> anyhow::Result<()> {
 
     let cap_ctrl = stream_ctrl.clone();
     let cap_slot = latest_frame.clone();
+    let cap_blocked = capture_blocked.clone();
     let capture_thread = std::thread::Builder::new()
         .name("tablica-capture".to_string())
         .stack_size(1024 * 1024)
-        .spawn(move || run_screen_capture_thread(cap_ctrl, cap_slot, focus_frame_tx))
+        .spawn(move || run_screen_capture_thread(cap_ctrl, cap_slot, cap_blocked, focus_frame_tx))
         .context("Nie udało się uruchomić wątku przechwytywania ekranu")?;
 
     // Rozdzielamy zapis od odczytu rury, aby zapis klatek/telemetrii nigdy nie anulował `read_pipe_request`.
@@ -801,11 +804,55 @@ fn handle_pipe_request(
     }
 }
 
+fn is_screen_blanked_or_locked(capture_blocked: &AtomicBool) -> bool {
+    if capture_blocked.load(Ordering::Relaxed) {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::StationsAndDesktops::{
+            CloseDesktop, OpenInputDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS,
+        };
+        use windows::Win32::UI::WindowsAndMessaging::{
+            SystemParametersInfoW, SPI_GETSCREENSAVERRUNNING, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+        };
+
+        let mut screensaver_running: i32 = 0;
+        // SAFETY: `screensaver_running` jest poprawnym wskaźnikiem na `BOOL` (`i32`) dla `SPI_GETSCREENSAVERRUNNING`.
+        let spi_ok = unsafe {
+            SystemParametersInfoW(
+                SPI_GETSCREENSAVERRUNNING,
+                0,
+                Some((&mut screensaver_running as *mut i32).cast()),
+                SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
+            )
+            .is_ok()
+        };
+        if spi_ok && screensaver_running != 0 {
+            return true;
+        }
+
+        // SAFETY: `OpenInputDesktop` z zerowymi flagami i `DESKTOP_READOBJECTS` jest bezpieczne; uchwyt zamykamy przez `CloseDesktop`.
+        match unsafe { OpenInputDesktop(DESKTOP_CONTROL_FLAGS(0), false, DESKTOP_READOBJECTS) } {
+            Ok(hdesk) => {
+                // SAFETY: Uchwyt pochodzi bezpośrednio z `OpenInputDesktop`.
+                let _ = unsafe { CloseDesktop(hdesk) };
+            }
+            Err(_) => {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+#[allow(clippy::too_many_arguments)]
 async fn run_telemetry_loop(
     os_user: String,
     lock_ctrl: Arc<LockOverlayController>,
     hud_ctrl: Arc<StudentHudController>,
     stream_ctrl: Arc<StreamControl>,
+    capture_blocked: Arc<AtomicBool>,
     telemetry_notify: Arc<Notify>,
     out_tx: mpsc::Sender<PipeResponse>,
     mut shutdown_rx: watch::Receiver<bool>,
@@ -871,6 +918,7 @@ async fn run_telemetry_loop(
                     steps_done,
                     steps_total,
                     steps_mask,
+                    screen_blanked: is_screen_blanked_or_locked(&capture_blocked),
                 });
             }
             _ = tokio::time::sleep(sleep_dur) => {
@@ -926,6 +974,7 @@ async fn run_telemetry_loop(
                     steps_done,
                     steps_total,
                     steps_mask,
+                    screen_blanked: is_screen_blanked_or_locked(&capture_blocked),
                 });
             }
         }
@@ -1093,6 +1142,7 @@ fn send_focus_frame_interruptible(
 fn run_screen_capture_thread(
     stream_ctrl: Arc<StreamControl>,
     latest_frame: Arc<LatestFrameSlot>,
+    capture_blocked: Arc<AtomicBool>,
     focus_frame_tx: mpsc::Sender<PipeResponse>,
 ) {
     let mut capturer = ScreenCapturer::new();
@@ -1182,6 +1232,7 @@ fn run_screen_capture_thread(
             wait_ms,
         ) {
             Ok(Some(frame)) => {
+                capture_blocked.store(false, Ordering::Relaxed);
                 let elapsed = started.elapsed();
                 if stream_ctrl.current_gen() == start_gen {
                     let congested = is_focus && focus_frame_tx.capacity() <= 1;
@@ -1214,6 +1265,7 @@ fn run_screen_capture_thread(
                 adaptive.on_static_frame(is_focus);
             }
             Err(err) => {
+                capture_blocked.store(true, Ordering::Relaxed);
                 warn!(error = %err, "Błąd przechwytywania klatki ekranu");
             }
         }

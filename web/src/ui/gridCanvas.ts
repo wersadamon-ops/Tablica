@@ -46,6 +46,9 @@ export function getGridPlaceholderMessage(st: StationSummary | undefined): strin
   if (!st || !st.online) {
     return 'Stanowisko offline';
   }
+  if (st.screen_blanked) {
+    return 'Ekran wygaszony';
+  }
   if (!state.livePreviewEnabled) {
     return 'Podgląd wyłączony (tryb oszczędny)';
   }
@@ -101,6 +104,9 @@ async function drainStationSlot(stationId: string, slot: StationDecodeSlot): Pro
         }
         canvas.hidden = false;
         refs.placeholder.hidden = true;
+        if (refs.card.classList.contains('is-screen-blanked')) {
+          refs.screenBlankedOverlay.hidden = false;
+        }
       } finally {
         bitmap.close();
       }

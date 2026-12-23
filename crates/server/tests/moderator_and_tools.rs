@@ -744,6 +744,7 @@ async fn v410_timer_poll_templates_checkin_submit_and_zip() {
                 steps_total: 3,
                 steps_mask: 0b101,
                 exam_mode: false,
+                screen_blanked: false,
             })
             .expect("telemetry"),
         )

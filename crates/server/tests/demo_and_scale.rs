@@ -866,6 +866,7 @@ async fn dual_channel_25_agents_video_and_nonblocking_control() {
                     steps_total: 2,
                     steps_mask: 0b01,
                     exam_mode: false,
+                    screen_blanked: false,
                 })
                 .expect("telemetry hand"),
             )

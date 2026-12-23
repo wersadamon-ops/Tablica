@@ -284,6 +284,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 unread_chat_count: prev_unread,
                 student_name: prev_student_name,
                 work_submitted_count: prev_submitted_count,
+                screen_blanked: false,
                 mac_addr: final_mac,
                 agent_version: agent_version.clone(),
                 stream_mode: StreamMode::Off,
@@ -660,6 +661,7 @@ pub(super) async fn cleanup_agent_conn(state: &SharedState, station_id: &str, co
             if conn.conn_id == conn_id {
                 conn.summary.online = false;
                 conn.summary.helper_connected = false;
+                conn.summary.screen_blanked = false;
                 conn.summary.hand_raised = false;
                 conn.summary.hand_note.clear();
                 conn.summary.hand_queue_pos = None;
@@ -756,6 +758,7 @@ pub(super) async fn handle_agent_message(
             steps_total,
             steps_mask,
             exam_mode,
+            screen_blanked,
         } => {
             let clean_hand_note: String = hand_note
                 .trim()
@@ -772,6 +775,7 @@ pub(super) async fn handle_agent_message(
                     conn.summary.session_id = session_id;
                     conn.summary.os_user = os_user;
                     conn.summary.helper_connected = helper_connected;
+                    conn.summary.screen_blanked = helper_connected && screen_blanked;
                     conn.summary.locked = locked;
                     conn.summary.active_window = active_window;
                     conn.summary.cpu_percent = cpu_percent;

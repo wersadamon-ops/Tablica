@@ -157,6 +157,7 @@ export interface StationSummary {
   unread_chat_count: number;
   student_name?: string;
   work_submitted_count?: number;
+  screen_blanked?: boolean;
   mac_addr: string;
   agent_version: string;
   stream_mode: StreamMode;

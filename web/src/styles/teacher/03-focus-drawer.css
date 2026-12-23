@@ -387,6 +387,38 @@
   opacity: 0.72;
 }
 
+.station-card.is-screen-blanked .station-screen-canvas {
+  filter: brightness(0.42) saturate(0.75);
+  transition: filter 0.25s ease;
+}
+
+.station-screen-blanked-overlay {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 15, 28, 0.28);
+  pointer-events: none;
+  z-index: 2;
+}
+
+.station-screen-blanked-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.82);
+  color: #e2e8f0;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+}
+
 .station-card.is-menu-open {
   z-index: 80;
 }

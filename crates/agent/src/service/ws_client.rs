@@ -146,6 +146,18 @@ pub async fn run_ws_client_loop(
     latest_demo_cursor: SharedLatestDemoCursor,
     mut shutdown_rx: tokio::sync::watch::Receiver<bool>,
 ) {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::Power::{
+            SetThreadExecutionState, ES_CONTINUOUS, ES_SYSTEM_REQUIRED,
+        };
+        // Zapobiega uśpieniu procesu usługi przy wygaszonym ekranie (bez blokowania wygaszania matrycy).
+        // SAFETY: `SetThreadExecutionState` nie przyjmuje wskaźników i dotyczy bieżącego wątku.
+        unsafe {
+            let _ = SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED);
+        }
+    }
+
     let initial_pin = {
         let s = cfg.inner.cert_sha256.trim().to_ascii_lowercase();
         if s.len() == 64 {
@@ -1407,6 +1419,7 @@ async fn run_single_ws_session(
                         steps_total: 0,
                         steps_mask: 0,
                         exam_mode: is_exam_mode_active(),
+                        screen_blanked: false,
                     };
                     if let Ok(encoded) = encode_msgpack(&msg) {
                         match tokio::time::timeout(
@@ -1448,6 +1461,7 @@ fn forward_pipe_response(
             steps_done,
             steps_total,
             steps_mask,
+            screen_blanked,
         } => {
             let _ = out_tx.try_send(AgentMessage::Telemetry {
                 session_id: helper_state.session_id,
@@ -1468,6 +1482,7 @@ fn forward_pipe_response(
                 steps_total,
                 steps_mask,
                 exam_mode: is_exam_mode_active(),
+                screen_blanked,
             });
         }
         PipeResponse::ScreenFrame {
@@ -1855,6 +1870,7 @@ async fn handle_server_command(
                             steps_total: 0,
                             steps_mask: 0,
                             exam_mode: is_exam_mode_active(),
+                            screen_blanked: false,
                         })
                         .await;
                 }
@@ -1897,6 +1913,7 @@ async fn handle_server_command(
                             steps_total: 0,
                             steps_mask: 0,
                             exam_mode: is_exam_mode_active(),
+                            screen_blanked: false,
                         })
                         .await;
                 }
@@ -2067,6 +2084,7 @@ async fn handle_server_command(
                             steps_total: 0,
                             steps_mask: 0,
                             exam_mode: is_exam_mode_active(),
+                            screen_blanked: false,
                         })
                         .await;
                 }
@@ -2109,6 +2127,7 @@ async fn handle_server_command(
                             steps_total: 0,
                             steps_mask: 0,
                             exam_mode: is_exam_mode_active(),
+                            screen_blanked: false,
                         })
                         .await;
                 }

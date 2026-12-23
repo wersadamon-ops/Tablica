@@ -3,6 +3,11 @@
 Ostatnia aktualizacja: **2026-12-23**
 
 ## Co zrobiono
+- **v4.2.1 — Podgląd ekranu w wąskim oknie (`<= 340 px`) i status „Ekran wygaszony” (2026-12-23)**:
+  - Usunięto ukrywanie `.station-screen-wrap` w `@media (max-width: 340px)` w `web/src/styles/teacher/05-responsive.css`.
+  - Dodano `screen_blanked: bool` w protokole (`crates/protocol/src/{protocol,model}.rs`, `web/src/types/protocol.ts`), `SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED)` w usłudze agenta oraz detekcję wygaszonego/zablokowanego ekranu (`SPI_GETSCREENSAVERRUNNING`, `OpenInputDesktop`, błąd capture) w helperze.
+  - Panel nauczyciela przygasza ostatnią klatkę ekranu i wyświetla pigułkę „Ekran wygaszony” zamiast fałszywego `offline`.
+  - **Stała zasada użytkownika:** po każdej zmianie w kodzie (`crates/` lub `web/`) **zawsze od razu** wykonywać pełny pipeline release (bez pytania o zgodę): bump wersji → `scripts/qa-gate.ps1` → `installer/build-release.ps1` → `dist/SHA256SUMS.txt` → `git commit` + `git push` → `gh release create vX.Y.Z` na `wersadamon-ops/Tablica-Releases`.
 - **v8.6 — Student Tactile AppBar Sidebar (`ABE_RIGHT`, `tiny-skia`, 2026-12-23)**:
   - Checkpoint: `checkpoint/before-student-sidebar`.
   - Dodano zależność `tiny-skia = "0.11"` w workspace `Cargo.toml` i `crates/agent/Cargo.toml`.

@@ -180,6 +180,8 @@ pub enum AgentMessage {
         steps_mask: u32,
         #[serde(default)]
         exam_mode: bool,
+        #[serde(default)]
+        screen_blanked: bool,
     },
     ScreenFrame {
         width: u32,
@@ -563,6 +565,8 @@ pub enum PipeResponse {
         steps_total: u16,
         #[serde(default)]
         steps_mask: u32,
+        #[serde(default)]
+        screen_blanked: bool,
     },
     ScreenFrame {
         width: u32,

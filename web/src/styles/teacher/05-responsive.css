@@ -1031,18 +1031,10 @@
     grid-template-columns: 1fr;
     gap: 8px;
   }
-  .stations-grid:not(.is-desk-map) .station-screen-wrap {
-    display: none;
-  }
   .stations-grid:not(.is-desk-map) .station-card {
     border-radius: var(--radius-md);
   }
   .stations-grid:not(.is-desk-map) .station-card-head {
-    border-top: 0;
-    border-radius: var(--radius-md);
-    padding: 9px 10px;
-  }
-  .stations-grid:not(.is-desk-map) .station-compact-focus-btn {
-    display: inline-flex;
+    padding: 7px 9px;
   }
 }

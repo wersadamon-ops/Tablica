@@ -204,6 +204,7 @@ pub(super) async fn post_first_aid_help(
                 unread_chat_count: 0,
                 student_name: String::new(),
                 work_submitted_count: 0,
+                screen_blanked: false,
                 mac_addr: String::new(),
                 agent_version: "first-aid".to_string(),
                 stream_mode: StreamMode::Off,

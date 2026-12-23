@@ -150,6 +150,7 @@ async fn content_block_endpoint_toggles_native_command_and_updates_telemetry() {
                 steps_total: 0,
                 steps_mask: 0,
                 exam_mode: false,
+                screen_blanked: false,
             })
             .expect("telemetry"),
         )
@@ -376,6 +377,7 @@ async fn hand_message_and_launch_endpoints_dispatch_native_commands_and_update_s
                 steps_total: 0,
                 steps_mask: 0,
                 exam_mode: false,
+                screen_blanked: false,
             })
             .expect("telemetry hand"),
         )
@@ -980,6 +982,7 @@ async fn v270_file_lock_endpoint_and_fallback_for_legacy_agents() {
                 steps_total: 4,
                 steps_mask: 0b0011,
                 exam_mode: false,
+                screen_blanked: false,
             })
             .expect("telemetry v27"),
         )

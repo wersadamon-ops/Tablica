@@ -510,6 +510,9 @@ export function patchStationCard(refs: StationCardRefs, st: StationSummary): voi
   refs.card.classList.toggle('is-hand-raised', Boolean(st.online && st.hand_raised));
   refs.card.classList.toggle('is-moderator', Boolean(st.online && st.is_moderator));
   refs.card.classList.toggle('is-offline', !st.online);
+  const isBlanked = Boolean(st.online && st.screen_blanked);
+  refs.card.classList.toggle('is-screen-blanked', isBlanked);
+  refs.screenBlankedOverlay.hidden = !(isBlanked && !refs.canvas.hidden);
   refs.cb.checked = selected;
   const studentName = st.student_name?.trim() || '';
   const stationLabel = st.name || st.id;
@@ -910,7 +913,15 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
   streamBadge.className = 'tag-badge';
   overlay.append(activeWin, streamBadge);
 
-  screenBtn.append(canvas, placeholder, overlay);
+  const screenBlankedOverlay = document.createElement('div');
+  screenBlankedOverlay.className = 'station-screen-blanked-overlay';
+  screenBlankedOverlay.hidden = true;
+  const blankedPill = document.createElement('span');
+  blankedPill.className = 'station-screen-blanked-pill';
+  blankedPill.append(createSvgIcon('moon', 13), document.createTextNode(' Ekran wygaszony'));
+  screenBlankedOverlay.appendChild(blankedPill);
+
+  screenBtn.append(canvas, placeholder, screenBlankedOverlay, overlay);
   screenBtn.addEventListener('click', () => {
     closeAllStationCardMenus();
     openFocusModal(st.id, false);
@@ -1144,6 +1155,7 @@ export function createStationCard(st: StationSummary, draggableMode: boolean): H
     placeholderText,
     activeWin,
     streamBadge,
+    screenBlankedOverlay,
     hoverLockBtn,
     hoverLockClosedIcon,
     hoverLockOpenIcon,
