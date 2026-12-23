@@ -1813,6 +1813,90 @@ async function init(): Promise<void> {
     syncCalmModeUI();
   });
 
+  const applySelfUpdate = async (payload: {
+    tag?: string;
+    use_backup?: boolean;
+  }): Promise<void> => {
+    try {
+      const resp = await apiPost<{ ok: boolean; message?: string }>(
+        '/api/self-update/apply',
+        payload,
+      );
+      showToast(resp.message || 'Trwa aktualizacja i restart aplikacji...', 'info');
+      if (els.selfUpdateBanner) els.selfUpdateBanner.hidden = true;
+    } catch (err) {
+      showToast(`Nie udało się zaktualizować: ${getErrorMessage(err)}`, 'error');
+    }
+  };
+
+  let latestUpdateTag = '';
+  const refreshSelfUpdateBanner = async (): Promise<void> => {
+    try {
+      const res = await fetch('/api/self-update/status', { credentials: 'same-origin' });
+      if (!res.ok) return;
+      const data = (await res.json()) as {
+        current_version: string;
+        latest_version: string | null;
+        update_available: boolean;
+        has_local_backup: boolean;
+        available_releases: Array<{ tag: string; title: string }>;
+      };
+
+      if (els.selfUpdateVersionSelect) {
+        els.selfUpdateVersionSelect.replaceChildren();
+        for (const rel of data.available_releases || []) {
+          const opt = document.createElement('option');
+          opt.value = rel.tag;
+          opt.textContent =
+            rel.tag === `v${data.current_version}` ? `${rel.tag} (aktualna)` : rel.tag;
+          els.selfUpdateVersionSelect.appendChild(opt);
+        }
+      }
+      if (els.btnSelfUpdateRollbackBak) {
+        els.btnSelfUpdateRollbackBak.hidden = !data.has_local_backup;
+      }
+
+      latestUpdateTag = data.latest_version ?? '';
+      let skipped = '';
+      try {
+        skipped = sessionStorage.getItem('tablica_skip_update_tag') ?? '';
+      } catch {
+        // brak dostępu do sessionStorage
+      }
+      if (els.selfUpdateBanner && els.selfUpdateBannerText) {
+        if (data.update_available && latestUpdateTag && skipped !== latestUpdateTag) {
+          els.selfUpdateBannerText.textContent = `Dostępna jest nowa wersja ${latestUpdateTag} (masz v${data.current_version}).`;
+          els.selfUpdateBanner.hidden = false;
+        } else {
+          els.selfUpdateBanner.hidden = true;
+        }
+      }
+    } catch {
+      // tryb offline — ignoruj cicho
+    }
+  };
+
+  els.btnSelfUpdateLater?.addEventListener('click', () => {
+    if (latestUpdateTag) {
+      try {
+        sessionStorage.setItem('tablica_skip_update_tag', latestUpdateTag);
+      } catch {
+        // brak dostępu do sessionStorage
+      }
+    }
+    if (els.selfUpdateBanner) els.selfUpdateBanner.hidden = true;
+  });
+  els.btnSelfUpdateNow?.addEventListener('click', () => {
+    void applySelfUpdate({});
+  });
+  els.btnSelfUpdateInstallVersion?.addEventListener('click', () => {
+    const tag = els.selfUpdateVersionSelect?.value?.trim();
+    void applySelfUpdate(tag ? { tag } : {});
+  });
+  els.btnSelfUpdateRollbackBak?.addEventListener('click', () => {
+    void applySelfUpdate({ use_backup: true });
+  });
+
   try {
     const res = await fetch('/api/auth/me', { credentials: 'same-origin' });
     if (res.ok) {
@@ -1820,6 +1904,7 @@ async function init(): Promise<void> {
       if (me && me.authenticated) {
         state.user = me.user ?? 'nauczyciel';
         await bootstrapAuthenticatedSession();
+        void refreshSelfUpdateBanner();
         return;
       }
     }

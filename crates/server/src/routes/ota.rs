@@ -352,8 +352,37 @@ pub(super) fn should_auto_ota_agent(agent_version: &str, server_version: &str) -
         parse_semver_tuple(agent_version),
         parse_semver_tuple(server_version),
     ) {
-        (Some(agent), Some(server)) => agent < server,
+        (Some(agent), Some(server)) => agent != server,
         _ => false,
+    }
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub(super) struct SelfUpdateApplyReq {
+    #[serde(default)]
+    pub tag: Option<String>,
+    #[serde(default)]
+    pub use_backup: bool,
+}
+
+pub(super) async fn get_self_update_status(
+    State(state): State<SharedState>,
+) -> Json<crate::state::SelfUpdateStatus> {
+    let cached = state.read().await.self_update_status.clone();
+    if cached.checked {
+        return Json(cached);
+    }
+    Json(crate::self_updater::refresh_self_update_status(&state).await)
+}
+
+pub(super) async fn post_self_update_apply(
+    State(state): State<SharedState>,
+    payload: Option<Json<SelfUpdateApplyReq>>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    let req = payload.map(|j| j.0).unwrap_or_default();
+    match crate::self_updater::apply_self_update_or_rollback(state, req.tag, req.use_backup).await {
+        Ok(message) => Ok(Json(json!({ "ok": true, "message": message }))),
+        Err(err) => Err(err_json(StatusCode::BAD_REQUEST, err.to_string())),
     }
 }
 
@@ -426,7 +455,7 @@ mod tests {
         assert!(should_auto_ota_agent("4.0.0", "4.1.0"));
         assert!(should_auto_ota_agent("v3.9.2", "4.1.0"));
         assert!(!should_auto_ota_agent("4.1.0", "4.1.0"));
-        assert!(!should_auto_ota_agent("4.2.0", "4.1.0"));
+        assert!(should_auto_ota_agent("4.2.0", "4.1.0"));
         assert!(!should_auto_ota_agent("", "4.1.0"));
         assert!(!should_auto_ota_agent("dev", "4.1.0"));
     }

@@ -1,11 +1,11 @@
+use crate::state::{ReleaseEntry, SelfUpdateStatus, SharedState};
 use serde::Deserialize;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use tablica_protocol::crypto::sha256_hex;
-use tablica_server::state::SharedState;
 
 pub const GITHUB_RELEASES_API_URL: &str =
-    "https://api.github.com/repos/wersadamon-ops/Tablica-Releases/releases/latest";
+    "https://api.github.com/repos/wersadamon-ops/Tablica-Releases/releases?per_page=10";
 
 const TEACHER_ASSET_NAME: &str = "TablicaNauczyciel.exe";
 const CHECKSUMS_ASSET_NAME: &str = "SHA256SUMS.txt";
@@ -13,6 +13,10 @@ const CHECKSUMS_ASSET_NAME: &str = "SHA256SUMS.txt";
 #[derive(Debug, Deserialize)]
 struct GitHubRelease {
     tag_name: String,
+    #[serde(default)]
+    name: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
     #[serde(default)]
     assets: Vec<GitHubAsset>,
 }
@@ -97,36 +101,16 @@ pub fn build_teacher_swap_cmd(current_exe: &Path, staged_exe: &Path) -> String {
     .join("\r\n")
 }
 
-pub fn spawn_background_self_update_check(
-    state: SharedState,
-    shutdown_tx: tokio::sync::watch::Sender<bool>,
-) {
-    let Ok(current_exe) = std::env::current_exe() else {
-        return;
-    };
-    if is_dev_cargo_binary(&current_exe) {
-        return;
-    }
-
-    tokio::spawn(async move {
-        tokio::time::sleep(Duration::from_secs(8)).await;
-        if let Err(err) = check_and_apply_update(&state, &current_exe, &shutdown_tx).await {
-            tracing::debug!(error = %err, "Self-update TablicaNauczyciel pominięty");
-        }
-    });
+fn backup_exe_path(current_exe: &Path) -> PathBuf {
+    current_exe.with_extension("exe.bak")
 }
 
-async fn check_and_apply_update(
-    state: &SharedState,
-    current_exe: &Path,
-    shutdown_tx: &tokio::sync::watch::Sender<bool>,
-) -> anyhow::Result<()> {
+async fn fetch_releases() -> anyhow::Result<Vec<GitHubRelease>> {
     let current_ver = env!("CARGO_PKG_VERSION");
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(10))
         .user_agent(format!("TablicaNauczyciel/{current_ver}"))
         .build()?;
-
     let release_json = client
         .get(GITHUB_RELEASES_API_URL)
         .send()
@@ -134,89 +118,151 @@ async fn check_and_apply_update(
         .error_for_status()?
         .text()
         .await?;
-    let release: GitHubRelease = serde_json::from_str(&release_json)?;
+    let releases: Vec<GitHubRelease> = serde_json::from_str(&release_json)?;
+    Ok(releases)
+}
 
-    if !is_newer_version(current_ver, &release.tag_name) {
-        return Ok(());
+pub fn spawn_background_self_update_check(state: SharedState) {
+    tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(4)).await;
+        let _ = refresh_self_update_status(&state).await;
+    });
+}
+
+pub async fn refresh_self_update_status(state: &SharedState) -> SelfUpdateStatus {
+    let current_ver = env!("CARGO_PKG_VERSION").to_string();
+    let has_local_backup = std::env::current_exe()
+        .map(|p| backup_exe_path(&p).exists())
+        .unwrap_or(false);
+
+    let mut status = SelfUpdateStatus {
+        current_version: current_ver.clone(),
+        has_local_backup,
+        checked: true,
+        ..SelfUpdateStatus::default()
+    };
+
+    match fetch_releases().await {
+        Ok(releases) => {
+            if let Some(latest) = releases.first() {
+                status.latest_version = Some(latest.tag_name.clone());
+                status.update_available = is_newer_version(&current_ver, &latest.tag_name);
+                status.release_notes = latest.body.clone().unwrap_or_default().trim().to_string();
+            }
+            status.available_releases = releases
+                .into_iter()
+                .map(|r| ReleaseEntry {
+                    title: r.name.unwrap_or_else(|| r.tag_name.clone()),
+                    notes: r.body.unwrap_or_default().trim().to_string(),
+                    tag: r.tag_name,
+                })
+                .collect();
+            status.error = None;
+        }
+        Err(err) => {
+            tracing::debug!(error = %err, "Nie udało się sprawdzić listy wydań Tablica-Releases");
+            status.error = Some(err.to_string());
+        }
     }
 
-    let exe_asset = release
-        .assets
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(TEACHER_ASSET_NAME))
-        .ok_or_else(|| {
-            anyhow::anyhow!("Brak {TEACHER_ASSET_NAME} w wydaniu {}", release.tag_name)
-        })?;
-    let sums_asset = release
-        .assets
-        .iter()
-        .find(|a| a.name.eq_ignore_ascii_case(CHECKSUMS_ASSET_NAME))
-        .ok_or_else(|| {
-            anyhow::anyhow!("Brak {CHECKSUMS_ASSET_NAME} w wydaniu {}", release.tag_name)
-        })?;
+    state.write().await.self_update_status = status.clone();
+    status
+}
 
-    let sums_text = client
-        .get(&sums_asset.browser_download_url)
-        .send()
-        .await?
-        .error_for_status()?
-        .text()
-        .await?;
-    let expected_sha256 = parse_sha256_for_asset(&sums_text, TEACHER_ASSET_NAME)
-        .ok_or_else(|| anyhow::anyhow!("Brak sumy SHA-256 dla {TEACHER_ASSET_NAME}"))?;
-
-    tracing::info!(
-        current = %current_ver,
-        latest = %release.tag_name,
-        "Znaleziono nową wersję TablicaNauczyciel — pobieranie aktualizacji..."
-    );
-
-    let dl_client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(120))
-        .user_agent(format!("TablicaNauczyciel/{current_ver}"))
-        .build()?;
-    let bytes = dl_client
-        .get(&exe_asset.browser_download_url)
-        .send()
-        .await?
-        .error_for_status()?
-        .bytes()
-        .await?;
-
-    let actual_sha256 = sha256_hex(&bytes);
-    if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
-        tracing::warn!(
-            expected = %expected_sha256,
-            actual = %actual_sha256,
-            "Self-update przerwany: niezgodność sumy SHA-256"
-        );
-        return Ok(());
+pub async fn apply_self_update_or_rollback(
+    state: SharedState,
+    target_tag: Option<String>,
+    use_local_backup: bool,
+) -> anyhow::Result<String> {
+    let current_exe = std::env::current_exe()?;
+    if is_dev_cargo_binary(&current_exe) {
+        anyhow::bail!("Self-update jest niedostępny w trybie deweloperskim cargo.");
     }
 
     let staged_exe = current_exe.with_extension("exe.new");
-    tokio::fs::write(&staged_exe, &bytes).await?;
+    let message = if use_local_backup {
+        let bak = backup_exe_path(&current_exe);
+        if !bak.exists() {
+            anyhow::bail!("Brak lokalnej kopii zapasowej TablicaNauczyciel.exe.bak.");
+        }
+        tokio::fs::copy(&bak, &staged_exe).await?;
+        "Przywracanie lokalnej kopii zapasowej (.bak) — trwa restart...".to_string()
+    } else {
+        let current_ver = env!("CARGO_PKG_VERSION");
+        let releases = fetch_releases().await?;
+        let selected = if let Some(tag) = target_tag
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        {
+            releases
+                .into_iter()
+                .find(|r| r.tag_name.eq_ignore_ascii_case(tag))
+                .ok_or_else(|| {
+                    anyhow::anyhow!("Nie znaleziono wydania {tag} w Tablica-Releases.")
+                })?
+        } else {
+            releases
+                .into_iter()
+                .next()
+                .ok_or_else(|| anyhow::anyhow!("Brak wydań w Tablica-Releases."))?
+        };
 
-    let mut waited_logged = false;
-    loop {
-        if shutdown_tx.is_closed() {
-            return Ok(());
+        let exe_asset = selected
+            .assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(TEACHER_ASSET_NAME))
+            .ok_or_else(|| {
+                anyhow::anyhow!("Brak {TEACHER_ASSET_NAME} w wydaniu {}", selected.tag_name)
+            })?;
+        let sums_asset = selected
+            .assets
+            .iter()
+            .find(|a| a.name.eq_ignore_ascii_case(CHECKSUMS_ASSET_NAME))
+            .ok_or_else(|| {
+                anyhow::anyhow!(
+                    "Brak {CHECKSUMS_ASSET_NAME} w wydaniu {}",
+                    selected.tag_name
+                )
+            })?;
+
+        let dl_client = reqwest::Client::builder()
+            .timeout(Duration::from_secs(120))
+            .user_agent(format!("TablicaNauczyciel/{current_ver}"))
+            .build()?;
+
+        let sums_text = dl_client
+            .get(&sums_asset.browser_download_url)
+            .send()
+            .await?
+            .error_for_status()?
+            .text()
+            .await?;
+        let expected_sha256 = parse_sha256_for_asset(&sums_text, TEACHER_ASSET_NAME)
+            .ok_or_else(|| anyhow::anyhow!("Brak sumy SHA-256 dla {TEACHER_ASSET_NAME}."))?;
+
+        let bytes = dl_client
+            .get(&exe_asset.browser_download_url)
+            .send()
+            .await?
+            .error_for_status()?
+            .bytes()
+            .await?;
+
+        let actual_sha256 = sha256_hex(&bytes);
+        if !actual_sha256.eq_ignore_ascii_case(&expected_sha256) {
+            anyhow::bail!("Niezgodność sumy SHA-256 dla {}.", selected.tag_name);
         }
-        let has_online_students = state.read().await.agents.values().any(|a| a.summary.online);
-        if !has_online_students {
-            break;
-        }
-        if !waited_logged {
-            tracing::info!(
-                latest = %release.tag_name,
-                "Nowa wersja pobrana — czekam na zakończenie lekcji przed restartem"
-            );
-            waited_logged = true;
-        }
-        tokio::time::sleep(Duration::from_secs(30)).await;
-    }
+
+        tokio::fs::write(&staged_exe, &bytes).await?;
+        format!(
+            "Instalowanie wersji {} — trwa restart...",
+            selected.tag_name
+        )
+    };
 
     let script_path = std::env::temp_dir().join("tablica-teacher-self-update.cmd");
-    let script = build_teacher_swap_cmd(current_exe, &staged_exe);
+    let script = build_teacher_swap_cmd(&current_exe, &staged_exe);
     tokio::fs::write(&script_path, script.as_bytes()).await?;
 
     let mut cmd = std::process::Command::new("cmd.exe");
@@ -228,12 +274,19 @@ async fn check_and_apply_update(
     }
     cmd.spawn()?;
 
-    tracing::info!(
-        latest = %release.tag_name,
-        "Uruchomiono podmianę TablicaNauczyciel — restart do nowej wersji..."
-    );
-    let _ = shutdown_tx.send(true);
-    Ok(())
+    let shutdown_tx = {
+        let mut guard = state.write().await;
+        guard.self_update_status.applying = true;
+        guard.shutdown_tx.clone()
+    };
+    if let Some(tx) = shutdown_tx {
+        tokio::spawn(async move {
+            tokio::time::sleep(Duration::from_millis(400)).await;
+            let _ = tx.send(true);
+        });
+    }
+
+    Ok(message)
 }
 
 #[cfg(test)]

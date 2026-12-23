@@ -438,6 +438,13 @@ export interface DomElements {
   btnOfftaskRadar: HTMLButtonElement | null;
   btnUiSounds: HTMLButtonElement | null;
   btnCalmMode: HTMLButtonElement | null;
+  selfUpdateBanner: HTMLElement | null;
+  selfUpdateBannerText: HTMLSpanElement | null;
+  btnSelfUpdateNow: HTMLButtonElement | null;
+  btnSelfUpdateLater: HTMLButtonElement | null;
+  selfUpdateVersionSelect: HTMLSelectElement | null;
+  btnSelfUpdateInstallVersion: HTMLButtonElement | null;
+  btnSelfUpdateRollbackBak: HTMLButtonElement | null;
   btnOfftaskConfig: HTMLButtonElement | null;
   dialogOfftaskConfig: HTMLDialogElement | null;
   btnCloseOfftaskConfig: HTMLButtonElement | null;
@@ -1031,6 +1038,13 @@ export const els: DomElements = {
   btnOfftaskRadar: elById('btn-offtask-radar'),
   btnUiSounds: elById('btn-ui-sounds'),
   btnCalmMode: elById('btn-calm-mode'),
+  selfUpdateBanner: elById('self-update-banner'),
+  selfUpdateBannerText: elById('self-update-banner-text'),
+  btnSelfUpdateNow: elById('btn-self-update-now'),
+  btnSelfUpdateLater: elById('btn-self-update-later'),
+  selfUpdateVersionSelect: elById('self-update-version-select'),
+  btnSelfUpdateInstallVersion: elById('btn-self-update-install-version'),
+  btnSelfUpdateRollbackBak: elById('btn-self-update-rollback-bak'),
   btnOfftaskConfig: elById('btn-offtask-config'),
   dialogOfftaskConfig: elById('dialog-offtask-config'),
   btnCloseOfftaskConfig: elById('btn-close-offtask-config'),

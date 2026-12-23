@@ -86,6 +86,42 @@ pub struct SyntheticDemoFrame {
 }
 
 /// Główny współdzielony stan aplikacji serwera RMM.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, Default)]
+pub struct ReleaseEntry {
+    pub tag: String,
+    pub title: String,
+    pub notes: String,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct SelfUpdateStatus {
+    pub current_version: String,
+    pub latest_version: Option<String>,
+    pub update_available: bool,
+    pub release_notes: String,
+    pub has_local_backup: bool,
+    pub available_releases: Vec<ReleaseEntry>,
+    pub checked: bool,
+    pub applying: bool,
+    pub error: Option<String>,
+}
+
+impl Default for SelfUpdateStatus {
+    fn default() -> Self {
+        Self {
+            current_version: env!("CARGO_PKG_VERSION").to_string(),
+            latest_version: None,
+            update_available: false,
+            release_notes: String::new(),
+            has_local_backup: false,
+            available_releases: Vec::new(),
+            checked: false,
+            applying: false,
+            error: None,
+        }
+    }
+}
+
 pub struct AppState {
     pub config: ServerConfig,
     pub paths: ServerPaths,
@@ -96,6 +132,8 @@ pub struct AppState {
     pub latest_frames: Arc<RwLock<HashMap<String, StoredFrame>>>,
     pub ota_pending: HashMap<String, PendingOta>,
     pub auto_ota_attempted: std::collections::HashSet<String>,
+    pub self_update_status: SelfUpdateStatus,
+    pub shutdown_tx: Option<tokio::sync::watch::Sender<bool>>,
     pub used_nonces: HashMap<String, i64>,
     pub macros: Vec<MacroPreset>,
     pub quick_apps: Vec<QuickApp>,
@@ -235,6 +273,8 @@ impl AppState {
             latest_frames: Arc::new(RwLock::new(HashMap::new())),
             ota_pending: HashMap::new(),
             auto_ota_attempted: std::collections::HashSet::new(),
+            self_update_status: SelfUpdateStatus::default(),
+            shutdown_tx: None,
             used_nonces: HashMap::new(),
             macros,
             quick_apps: default_quick_apps(),

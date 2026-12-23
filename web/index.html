@@ -398,6 +398,18 @@
         </div>
       </header>
 
+      <!-- Baner aktualizacji TablicaNauczyciel (wybór nauczyciela: teraz / później) -->
+      <section id="self-update-banner" class="self-update-banner" aria-label="Dostępna aktualizacja" hidden>
+        <div class="self-update-banner-text">
+          <span class="ico" data-lucide-icon="sparkles" data-lucide-size="14" aria-hidden="true"></span>
+          <span id="self-update-banner-text">Dostępna jest nowa wersja TablicaNauczyciel.</span>
+        </div>
+        <div class="self-update-banner-actions">
+          <button type="button" id="btn-self-update-now" class="btn btn-primary btn-xs btn-pill">Aktualizuj teraz</button>
+          <button type="button" id="btn-self-update-later" class="btn btn-ghost btn-xs btn-pill">Przypomnij później</button>
+        </div>
+      </section>
+
       <!-- Pasek Live Class Pulse (widoczny gdy aktywny jest minutnik, kroki, ankieta lub zgłoszenia) -->
       <section id="class-pulse-bar" class="class-pulse-bar" aria-label="Puls lekcji na żywo" hidden>
         <button type="button" id="pulse-timer-btn" class="pulse-chip is-timer" hidden title="Kliknij, aby zarządzać minutnikiem">
@@ -1344,6 +1356,16 @@
     </div>
 
     <div class="modal-section">
+      <div class="self-update-panel">
+        <div class="self-update-panel-row">
+          <label for="self-update-version-select" class="muted-text">Wersja TablicaNauczyciel (aktualizacja / cofnięcie):</label>
+          <select id="self-update-version-select" class="input"></select>
+        </div>
+        <div class="self-update-panel-actions">
+          <button type="button" id="btn-self-update-install-version" class="btn btn-primary btn-sm">Zainstaluj wybraną wersję</button>
+          <button type="button" id="btn-self-update-rollback-bak" class="btn btn-secondary btn-sm" hidden>Cofnij do kopii zapasowej (.bak)</button>
+        </div>
+      </div>
       <div class="ota-trigger-bar">
         <div>
           <p>Wyzwalacz pobiera zweryfikowane sumą SHA-256 binarki <code>TablicaUczen.exe</code> na wybrane stanowiska.</p>

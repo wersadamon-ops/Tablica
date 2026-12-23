@@ -167,6 +167,8 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/checkin/request", post(post_checkin_request))
         .route("/api/checkin/set", post(post_checkin_set))
         .route("/api/ota/trigger", post(post_ota_trigger))
+        .route("/api/self-update/status", get(ota::get_self_update_status))
+        .route("/api/self-update/apply", post(ota::post_self_update_apply))
         .route("/api/moderator", post(post_set_moderator))
         .route("/api/chat/:station_id", get(get_chat_history))
         .route("/api/chat/send", post(post_teacher_chat_send))

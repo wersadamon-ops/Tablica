@@ -25,7 +25,6 @@ const CREATE_NO_WINDOW_FLAG: u32 = 0x0800_0000;
 
 mod autostart;
 mod self_installer;
-mod self_updater;
 mod tray;
 
 use tablica_server::config::{load_or_init_config, log_initial_setup_banner};
@@ -398,7 +397,8 @@ async fn run_server() -> Result<()> {
     let tls_acceptor = TlsAcceptor::from(tls_materials.server_config);
 
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
-    self_updater::spawn_background_self_update_check(app_state.clone(), shutdown_tx.clone());
+    app_state.write().await.shutdown_tx = Some(shutdown_tx.clone());
+    tablica_server::self_updater::spawn_background_self_update_check(app_state.clone());
     let tray_handle = if !has_flag_or_env("--no-tray", "TABLICA_NO_TRAY") {
         let callbacks = tray::TrayCallbacks {
             ui_url: tray_ui_url.unwrap_or_else(|| format!("https://127.0.0.1:{tls_port}")),
