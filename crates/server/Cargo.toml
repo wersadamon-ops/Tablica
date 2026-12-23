@@ -10,7 +10,7 @@ name = "TablicaNauczyciel"
 path = "src/main.rs"
 
 [dependencies]
-tablica-shared = { path = "../shared" }
+tablica-protocol = { path = "../protocol" }
 anyhow = { workspace = true }
 tokio = { workspace = true }
 serde = { workspace = true }
@@ -21,6 +21,7 @@ uuid = { workspace = true }
 hex = { workspace = true }
 rand = { workspace = true }
 base64 = { workspace = true }
+flate2 = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 tracing-appender = { workspace = true }

@@ -5,7 +5,7 @@ use rcgen::{CertificateParams, DnType, ExtendedKeyUsagePurpose, KeyPair};
 use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer};
 use std::collections::HashSet;
 use std::sync::Arc;
-use tablica_shared::crypto::sha256_hex;
+use tablica_protocol::crypto::sha256_hex;
 
 use crate::config::ServerPaths;
 use crate::discovery::NetworkInfo;

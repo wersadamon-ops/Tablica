@@ -15,13 +15,16 @@ use std::convert::Infallible;
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tablica_shared::auth::{compute_agent_hmac, now_epoch_ms};
-use tablica_shared::crypto::sha256_hex;
-use tablica_shared::protocol::{
-    decode_msgpack, encode_msgpack, AgentMessage, CollectedFileEntry, ExecContext, ServerCommand,
-    ShellKind, StreamMode,
+use tablica_protocol::auth::{compute_agent_hmac, now_epoch_ms};
+use tablica_protocol::crypto::sha256_hex;
+use tablica_protocol::protocol::{
+    decode_msgpack, encode_msgpack, AgentMessage, CollectedFileEntry, ExecContext, ImageFormat,
+    ServerCommand, ShellKind, StreamMode,
 };
-use tablica_shared::voice_codec::{pack_voice_ws_packet, VOICE_CODEC_ULAW, VOICE_SAMPLE_RATE};
+use tablica_protocol::video_frame::{
+    decode_teacher_binary_frame, encode_agent_binary_frame, TEACHER_VIDEO_FRAME_MAGIC,
+};
+use tablica_protocol::voice_codec::{pack_voice_ws_packet, VOICE_CODEC_ULAW, VOICE_SAMPLE_RATE};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::RwLock;
@@ -497,7 +500,7 @@ async fn agent_hmac_validation_replay_protection_and_teacher_stream_lifecycle() 
     let frame_msg = AgentMessage::ScreenFrame {
         width: 1280,
         height: 720,
-        format: tablica_shared::protocol::ImageFormat::Jpeg,
+        format: tablica_protocol::protocol::ImageFormat::Jpeg,
         is_keyframe: true,
         bytes: sample_jpeg.clone(),
     };
@@ -782,7 +785,8 @@ async fn rest_commands_macros_layout_files_ota_and_embedded_ui() {
         lock_cmd,
         ServerCommand::SetLockScreen {
             active: true,
-            ref message
+            ref message,
+            ..
         } if message == "Uwaga"
     ));
 
@@ -903,7 +907,7 @@ async fn pairing_download_agent_embeds_valid_config_trailer() {
         let guard = env.state.read().await;
         guard.cert_sha256.clone()
     };
-    let extracted = tablica_shared::embedded_config::extract_embedded_config(&body)
+    let extracted = tablica_protocol::embedded_config::extract_embedded_config(&body)
         .expect("extract")
         .expect("embedded config");
     assert_eq!(extracted.psk, env.psk);
@@ -911,7 +915,7 @@ async fn pairing_download_agent_embeds_valid_config_trailer() {
     assert_eq!(extracted.server_port, 4500);
     assert!(extracted.allow_udp_discovery);
     assert_eq!(
-        tablica_shared::embedded_config::strip_embedded_config(&body),
+        tablica_protocol::embedded_config::strip_embedded_config(&body),
         fake_pe
     );
 }
@@ -1231,6 +1235,7 @@ async fn content_block_endpoint_toggles_native_command_and_updates_telemetry() {
                 file_lock_active: true,
                 steps_done: 0,
                 steps_total: 0,
+                steps_mask: 0,
                 exam_mode: false,
             })
             .expect("telemetry"),
@@ -1456,6 +1461,7 @@ async fn hand_message_and_launch_endpoints_dispatch_native_commands_and_update_s
                 file_lock_active: true,
                 steps_done: 0,
                 steps_total: 0,
+                steps_mask: 0,
                 exam_mode: false,
             })
             .expect("telemetry hand"),
@@ -1824,8 +1830,8 @@ async fn demo_rejects_v230_as_outdated_and_streams_to_v240() {
 
 #[tokio::test]
 async fn demo_pro_v250_streams_tdt1_tiles_and_handles_relay_failover() {
-    use tablica_shared::demo_codec::parse_tile_batch_header;
-    use tablica_shared::protocol::DemoRelayRole;
+    use tablica_protocol::demo_codec::parse_tile_batch_header;
+    use tablica_protocol::protocol::DemoRelayRole;
 
     let env = setup_test_env();
     let mut bgra = vec![0u8; 128 * 128 * 4];
@@ -2399,8 +2405,8 @@ async fn v270_file_lock_endpoint_and_fallback_for_legacy_agents() {
         .iter()
         .find(|s| s["id"] == "legacy_26")
         .expect("legacy_26 present");
-    assert_eq!(st_27["content_blocked"], true);
-    assert_eq!(st_27["file_lock_active"], true);
+    assert_eq!(st_27["content_blocked"], false);
+    assert_eq!(st_27["file_lock_active"], false);
     assert_eq!(st_27["personalization_locked"], true);
     assert_eq!(st_26["content_blocked"], false);
     assert_eq!(st_26["file_lock_active"], false);
@@ -2485,6 +2491,7 @@ async fn v270_file_lock_endpoint_and_fallback_for_legacy_agents() {
                 file_lock_active: false,
                 steps_done: 2,
                 steps_total: 4,
+                steps_mask: 0b0011,
                 exam_mode: false,
             })
             .expect("telemetry v27"),
@@ -2551,38 +2558,102 @@ async fn v270_file_lock_endpoint_and_fallback_for_legacy_agents() {
 #[tokio::test]
 async fn embedded_web_ui_serves_all_es_modules_with_js_mime() {
     let env = setup_test_env();
-    for path in [
-        "/",
-        "/app.js",
-        "/styles.css",
-        "/js/state.js",
-        "/js/utils.js",
-        "/js/policies.js",
-        "/js/voice_steps.js",
-        "/js/ws.js",
-        "/js/focus.js",
-        "/js/grid.js",
-        "/js/modals.js",
-    ] {
+
+    fn extract_asset_paths(html: &str) -> Vec<String> {
+        let mut paths = Vec::new();
+        for (idx, _) in html.match_indices("/assets/") {
+            let tail = &html[idx..];
+            let end = tail.find(['"', '\'', ' ', '>']).unwrap_or(tail.len());
+            let candidate = tail[..end].to_string();
+            if !paths.contains(&candidate) {
+                paths.push(candidate);
+            }
+        }
+        paths
+    }
+
+    let mut checked_assets = 0usize;
+    for html_path in ["/", "/moderator"] {
         let req = Request::builder()
             .method("GET")
-            .uri(path)
+            .uri(html_path)
             .body(Body::empty())
-            .expect("static req");
+            .expect("html req");
         let (status, headers, body) = call_router(&env.router, req).await;
-        assert_eq!(status, StatusCode::OK, "Brak zasobu Web UI: {path}");
-        assert!(!body.is_empty(), "Pusty zasób Web UI: {path}");
-        if path.ends_with(".js") {
-            let ct = headers
+        assert_eq!(status, StatusCode::OK, "Brak strony Web UI: {html_path}");
+        assert!(!body.is_empty(), "Pusta strona Web UI: {html_path}");
+        let ct = headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        assert!(
+            ct.contains("text/html"),
+            "Nieprawidłowy Content-Type dla {html_path}: {ct}"
+        );
+        assert_eq!(
+            headers
+                .get(header::CACHE_CONTROL)
+                .and_then(|v| v.to_str().ok()),
+            Some("no-store, no-cache, must-revalidate"),
+            "HTML {html_path} musi mieć Cache-Control: no-store"
+        );
+
+        let html = String::from_utf8_lossy(&body);
+        let assets = extract_asset_paths(&html);
+        assert!(
+            assets.iter().any(|p| p.ends_with(".js")),
+            "Strona {html_path} powinna odwoływać się do paczki JS w /assets/"
+        );
+
+        for asset_path in assets {
+            let asset_req = Request::builder()
+                .method("GET")
+                .uri(&asset_path)
+                .body(Body::empty())
+                .expect("asset req");
+            let (a_status, a_headers, a_body) = call_router(&env.router, asset_req).await;
+            assert_eq!(a_status, StatusCode::OK, "Brak zasobu Web UI: {asset_path}");
+            assert!(!a_body.is_empty(), "Pusty zasób Web UI: {asset_path}");
+            assert_eq!(
+                a_headers
+                    .get(header::CACHE_CONTROL)
+                    .and_then(|v| v.to_str().ok()),
+                Some("public, max-age=31536000, immutable"),
+                "Hashowany zasób {asset_path} powinien mieć immutable Cache-Control"
+            );
+            let a_ct = a_headers
                 .get(header::CONTENT_TYPE)
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or("");
-            assert!(
-                ct.contains("javascript"),
-                "Nieprawidłowy Content-Type dla {path}: {ct}"
-            );
+            if asset_path.ends_with(".js") {
+                assert!(
+                    a_ct.contains("javascript"),
+                    "Nieprawidłowy Content-Type dla {asset_path}: {a_ct}"
+                );
+            } else if asset_path.ends_with(".css") {
+                assert!(
+                    a_ct.contains("text/css"),
+                    "Nieprawidłowy Content-Type dla {asset_path}: {a_ct}"
+                );
+            }
+            checked_assets += 1;
         }
     }
+    assert!(checked_assets >= 2);
+
+    let icon_req = Request::builder()
+        .method("GET")
+        .uri("/icon.svg")
+        .body(Body::empty())
+        .expect("icon req");
+    let (icon_status, icon_headers, icon_body) = call_router(&env.router, icon_req).await;
+    assert_eq!(icon_status, StatusCode::OK);
+    assert!(!icon_body.is_empty());
+    assert!(icon_headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("")
+        .contains("svg"));
 }
 
 #[tokio::test]
@@ -2635,7 +2706,7 @@ async fn scale_30_agents_concurrent_frames_and_instant_lock_command() {
                     &encode_msgpack(&AgentMessage::ScreenFrame {
                         width: 480,
                         height: 270,
-                        format: tablica_shared::protocol::ImageFormat::Jpeg,
+                        format: tablica_protocol::protocol::ImageFormat::Jpeg,
                         is_keyframe: true,
                         bytes: dummy_jpeg.clone(),
                     })
@@ -2790,7 +2861,11 @@ async fn v300_classroom_modes_audio_mute_reset_and_reconnect_sync() {
     assert!(
         pc1_cmds.iter().any(|c| matches!(
             c,
-            ServerCommand::SetLockScreen { active: true, message } if message == "Cisza w sali"
+            ServerCommand::SetLockScreen {
+                active: true,
+                message,
+                ..
+            } if message == "Cisza w sali"
         )),
         "Oczekiwano SetLockScreen(true, Cisza w sali), otrzymano: {pc1_cmds:?}"
     );
@@ -2957,14 +3032,14 @@ async fn v300_classroom_modes_audio_mute_reset_and_reconnect_sync() {
     assert!(
         pc1_reset_cmds
             .iter()
-            .any(|c| matches!(c, ServerCommand::SetContentBlock { active: true })),
-        "Reset sali powinien przywrócić SetContentBlock(true): {pc1_reset_cmds:?}"
+            .any(|c| matches!(c, ServerCommand::SetContentBlock { active: false })),
+        "Reset sali powinien ustawić SetContentBlock(false): {pc1_reset_cmds:?}"
     );
     assert!(
         pc1_reset_cmds
             .iter()
-            .any(|c| matches!(c, ServerCommand::SetFileLock { active: true })),
-        "Reset sali powinien przywrócić SetFileLock(true): {pc1_reset_cmds:?}"
+            .any(|c| matches!(c, ServerCommand::SetFileLock { active: false })),
+        "Reset sali powinien ustawić SetFileLock(false): {pc1_reset_cmds:?}"
     );
     assert!(
         pc1_reset_cmds
@@ -3000,7 +3075,7 @@ async fn v310_moderator_role_isolation_chat_and_screen_arrows() {
     assert_eq!(status, StatusCode::OK);
     let mod_html = String::from_utf8_lossy(&body);
     assert!(mod_html.contains("Panel Moderatora"));
-    assert!(mod_html.contains("/moderator.js"));
+    assert!(mod_html.contains("moderator") && mod_html.contains(".js"));
 
     async fn connect_v31_agent(addr: SocketAddr, psk: &str, sid: &str, name: &str) -> RawWsClient {
         let mut client = RawWsClient::connect(addr, "/ws/agent", None)
@@ -3301,4 +3376,1022 @@ async fn v310_moderator_role_isolation_chat_and_screen_arrows() {
     mod_ws.close().await;
     pc1.close().await;
     pc2.close().await;
+}
+
+#[tokio::test]
+async fn dual_channel_25_agents_video_and_nonblocking_control() {
+    let env = setup_test_env();
+    let cookie = login_cookie(&env.router, "admin123").await;
+    let addr = spawn_http_server(env.router.clone()).await;
+
+    // 1. /ws/teacher/video bez cookie musi zwrócić 401
+    let unauth_video = RawWsClient::connect(addr, "/ws/teacher/video", None).await;
+    assert!(matches!(unauth_video, Err(StatusCode::UNAUTHORIZED)));
+
+    // 2. Nauczyciel otwiera kanał sterujący ?video=separate oraz dedykowany kanał binarny wideo
+    let mut teacher_ctrl = RawWsClient::connect(addr, "/ws/teacher?video=separate", Some(&cookie))
+        .await
+        .expect("teacher ctrl ws");
+    let (snap_op, snap_bytes) = teacher_ctrl.recv_frame().await;
+    assert_eq!(snap_op, 0x1);
+    let snap: Value = serde_json::from_slice(&snap_bytes).expect("snapshot");
+    assert_eq!(snap["type"], "snapshot");
+
+    let mut teacher_video = RawWsClient::connect(addr, "/ws/teacher/video", Some(&cookie))
+        .await
+        .expect("teacher video ws");
+
+    // 3. Równoczesne logowanie 25 agentów na /ws/agent + otwarcie /ws/agent/video
+    let mut join_set = tokio::task::JoinSet::new();
+    for i in 1..=25usize {
+        let psk = env.psk.clone();
+        join_set.spawn(async move {
+            let sid = format!("pc_{i:02}");
+            let mut ctrl = RawWsClient::connect(addr, "/ws/agent", None)
+                .await
+                .expect("agent ctrl ws");
+            let ts = now_epoch_ms();
+            let nonce = format!("dual25-{sid}-{ts}");
+            let sig = compute_agent_hmac(&psk, &sid, &nonce, ts).expect("hmac");
+            ctrl.send_binary(
+                &encode_msgpack(&AgentMessage::Auth {
+                    station_id: sid.clone(),
+                    station_name: format!("Stanowisko {i:02}"),
+                    hostname: format!("PC-{i:02}"),
+                    os_user: format!("uczen{i:02}"),
+                    agent_version: "4.0.0".to_string(),
+                    nonce,
+                    timestamp_ms: ts,
+                    hmac_hex: sig,
+                    mac_addr: String::new(),
+                })
+                .expect("encode auth"),
+            )
+            .await;
+
+            let (_, auth_bytes) = ctrl.recv_frame().await;
+            let auth_cmd: ServerCommand = decode_msgpack(&auth_bytes).expect("decode auth");
+            let video_token = match auth_cmd {
+                ServerCommand::AuthResult {
+                    accepted: true,
+                    assigned_id,
+                    video_token: Some(tok),
+                    ..
+                } => {
+                    assert_eq!(assigned_id, sid);
+                    tok
+                }
+                other => panic!("Oczekiwano AuthResult z video_token dla {sid}: {other:?}"),
+            };
+
+            let mut video = RawWsClient::connect(addr, "/ws/agent/video", None)
+                .await
+                .expect("agent video ws");
+            video
+                .send_binary(
+                    &encode_msgpack(&AgentMessage::VideoAuth {
+                        station_id: sid.clone(),
+                        video_token,
+                    })
+                    .expect("encode video auth"),
+                )
+                .await;
+            let (_, v_auth_bytes) = video.recv_frame().await;
+            let v_auth_cmd: ServerCommand = decode_msgpack(&v_auth_bytes).expect("decode v_auth");
+            assert!(matches!(
+                v_auth_cmd,
+                ServerCommand::AuthResult {
+                    accepted: true,
+                    ref assigned_id,
+                    ..
+                } if assigned_id == &sid
+            ));
+
+            (i, sid, ctrl, video)
+        });
+    }
+
+    let mut agents: Vec<(usize, String, RawWsClient, RawWsClient)> = Vec::with_capacity(25);
+    while let Some(res) = join_set.join_next().await {
+        agents.push(res.expect("agent join"));
+    }
+    agents.sort_by_key(|(idx, _, _, _)| *idx);
+    assert_eq!(agents.len(), 25);
+
+    // Odrzucenie niepoprawnego tokenu na /ws/agent/video
+    {
+        let mut bad_video = RawWsClient::connect(addr, "/ws/agent/video", None)
+            .await
+            .expect("bad video ws");
+        bad_video
+            .send_binary(
+                &encode_msgpack(&AgentMessage::VideoAuth {
+                    station_id: "pc_01".to_string(),
+                    video_token: "invalid-token".to_string(),
+                })
+                .expect("bad video auth"),
+            )
+            .await;
+        let (_, bad_resp) = bad_video.recv_frame().await;
+        let bad_cmd: ServerCommand = decode_msgpack(&bad_resp).expect("bad decode");
+        assert!(matches!(
+            bad_cmd,
+            ServerCommand::AuthResult {
+                accepted: false,
+                ..
+            }
+        ));
+        bad_video.close().await;
+    }
+
+    // Każdy z 25 agentów powinien otrzymać SetScreenStream(Grid)
+    for (_, sid, ctrl, _) in &mut agents {
+        let mut got_grid = false;
+        for _ in 0..4 {
+            match tokio::time::timeout(std::time::Duration::from_millis(500), ctrl.recv_frame())
+                .await
+            {
+                Ok((_, f)) => {
+                    if let Ok(ServerCommand::SetScreenStream {
+                        mode: StreamMode::Grid,
+                        ..
+                    }) = decode_msgpack::<ServerCommand>(&f)
+                    {
+                        got_grid = true;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        assert!(got_grid, "{sid} nie otrzymał SetScreenStream(Grid)");
+    }
+
+    // 4. Wszystkie 25 agentów równocześnie wysyła binarne klatki 0x02 na /ws/agent/video
+    let sample_jpeg = vec![0xFFu8, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0xFF, 0xD9];
+    for (i, _, _, video) in &mut agents {
+        let mut payload = sample_jpeg.clone();
+        payload.push(*i as u8);
+        let pkt = encode_agent_binary_frame(540, 304, ImageFormat::Jpeg, true, &payload);
+        video.send_binary(&pkt).await;
+    }
+
+    // /ws/teacher/video odbiera klatki binarne 0x01 dla wszystkich 25 stanowisk
+    let mut seen_video_stations = std::collections::HashSet::new();
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(5);
+    while seen_video_stations.len() < 25 && tokio::time::Instant::now() < deadline {
+        if let Ok((op, frame)) = tokio::time::timeout(
+            std::time::Duration::from_millis(500),
+            teacher_video.recv_frame(),
+        )
+        .await
+        {
+            assert_eq!(
+                op, 0x2,
+                "Na /ws/teacher/video powinny płynąć wyłącznie ramki binarne"
+            );
+            assert_eq!(frame[0], TEACHER_VIDEO_FRAME_MAGIC);
+            let dec = decode_teacher_binary_frame(&frame).expect("decode teacher 0x01 frame");
+            assert_eq!(dec.width, 540);
+            assert_eq!(dec.height, 304);
+            assert_eq!(dec.format, ImageFormat::Jpeg);
+            assert!(dec.is_keyframe);
+            seen_video_stations.insert(dec.station_id.to_string());
+        }
+    }
+    assert_eq!(
+        seen_video_stations.len(),
+        25,
+        "Nauczyciel na /ws/teacher/video powinien odebrać klatki wszystkich 25 stanowisk: {seen_video_stations:?}"
+    );
+
+    // 5. Brak blokowania kanału sterującego podczas strumieniowania wideo:
+    // Wysyłamy kolejną falę ramek wideo równolegle z SetLessonSteps, SetLockScreen i kolejką rąk
+    for (i, _, _, video) in &mut agents {
+        let mut payload = sample_jpeg.clone();
+        payload.push((*i + 100) as u8);
+        let pkt = encode_agent_binary_frame(540, 304, ImageFormat::Jpeg, true, &payload);
+        video.send_binary(&pkt).await;
+    }
+
+    // 5a. SetLessonSteps
+    let req_steps = Request::builder()
+        .method("POST")
+        .uri("/api/lesson-steps")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"active":true,"title":"Algorytmy","steps":["Otwórz edytor","Napisz kod"],"current_step":0,"all":true}"#,
+        ))
+        .expect("steps req");
+    let (st_steps, _, body_steps) = call_router(&env.router, req_steps).await;
+    assert_eq!(st_steps, StatusCode::OK);
+    let steps_json: Value = serde_json::from_slice(&body_steps).expect("steps json");
+    assert_eq!(steps_json["sent_count"], 25);
+
+    // 5b. SetLockScreen
+    let req_lock = Request::builder()
+        .method("POST")
+        .uri("/api/lock")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"all":true,"active":true,"message":"Uwaga"}"#,
+        ))
+        .expect("lock req");
+    let (st_lock, _, body_lock) = call_router(&env.router, req_lock).await;
+    assert_eq!(st_lock, StatusCode::OK);
+    let lock_json: Value = serde_json::from_slice(&body_lock).expect("lock json");
+    assert_eq!(lock_json["sent_count"], 25);
+
+    for (_, sid, ctrl, _) in &mut agents {
+        let mut got_steps = false;
+        let mut got_lock = false;
+        for _ in 0..8 {
+            if got_steps && got_lock {
+                break;
+            }
+            if let Ok((_, f)) =
+                tokio::time::timeout(std::time::Duration::from_millis(500), ctrl.recv_frame()).await
+            {
+                if let Ok(cmd) = decode_msgpack::<ServerCommand>(&f) {
+                    match cmd {
+                        ServerCommand::SetLessonSteps { config } if config.title == "Algorytmy" => {
+                            got_steps = true;
+                        }
+                        ServerCommand::SetLockScreen { active: true, .. } => {
+                            got_lock = true;
+                        }
+                        _ => {}
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+        assert!(got_steps, "{sid} nie otrzymał SetLessonSteps");
+        assert!(got_lock, "{sid} nie otrzymał SetLockScreen");
+    }
+
+    // 5c. Kolejka rąk + SetHandRaised
+    for idx in [2usize, 18usize] {
+        let sid = agents[idx].1.clone();
+        agents[idx]
+            .2
+            .send_binary(
+                &encode_msgpack(&AgentMessage::Telemetry {
+                    session_id: 1,
+                    os_user: sid,
+                    helper_connected: true,
+                    locked: true,
+                    active_window: "IDLE".to_string(),
+                    cpu_percent: 5.0,
+                    ram_percent: 30.0,
+                    ram_used_mb: 1024,
+                    ram_total_mb: 4096,
+                    content_blocked: false,
+                    hand_raised: true,
+                    hand_note: "Pytanie".to_string(),
+                    personalization_locked: true,
+                    file_lock_active: true,
+                    steps_done: 1,
+                    steps_total: 2,
+                    steps_mask: 0b01,
+                    exam_mode: false,
+                })
+                .expect("telemetry hand"),
+            )
+            .await;
+        tokio::time::sleep(std::time::Duration::from_millis(15)).await;
+    }
+
+    let mut got_q1 = false;
+    let mut got_q2 = false;
+    for (idx, flag) in [(2usize, &mut got_q1), (18usize, &mut got_q2)] {
+        for _ in 0..6 {
+            if let Ok((_, f)) = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                agents[idx].2.recv_frame(),
+            )
+            .await
+            {
+                if let Ok(ServerCommand::SetHandQueueStatus {
+                    position: Some(pos),
+                    total,
+                }) = decode_msgpack::<ServerCommand>(&f)
+                {
+                    if total >= 1 && pos >= 1 {
+                        *flag = true;
+                        break;
+                    }
+                }
+            } else {
+                break;
+            }
+        }
+    }
+    assert!(
+        got_q1 && got_q2,
+        "Kolejka rąk powinna zaktualizować pozycje"
+    );
+
+    let req_hand_off = Request::builder()
+        .method("POST")
+        .uri("/api/hand")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"station_ids":["pc_03","pc_19"],"raised":false}"#,
+        ))
+        .expect("hand off req");
+    let (st_hand, _, _) = call_router(&env.router, req_hand_off).await;
+    assert_eq!(st_hand, StatusCode::OK);
+
+    for idx in [2usize, 18usize] {
+        let mut got_hand_off = false;
+        for _ in 0..6 {
+            if let Ok((_, f)) = tokio::time::timeout(
+                std::time::Duration::from_millis(500),
+                agents[idx].2.recv_frame(),
+            )
+            .await
+            {
+                if let Ok(ServerCommand::SetHandRaised { raised: false }) =
+                    decode_msgpack::<ServerCommand>(&f)
+                {
+                    got_hand_off = true;
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        assert!(got_hand_off, "Agent powinien otrzymać SetHandRaised(false)");
+    }
+
+    // Sprawdź, że /ws/teacher?video=separate otrzymał wyłącznie ramki tekstowe JSON (zero ramek binarnych 0x01!)
+    let mut saw_lesson_steps_event = false;
+    for _ in 0..120 {
+        match tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            teacher_ctrl.recv_frame(),
+        )
+        .await
+        {
+            Ok((op, payload)) => {
+                assert_eq!(
+                    op, 0x1,
+                    "/ws/teacher?video=separate nie może wysyłać duplikatów binarnych wideo"
+                );
+                if let Ok(val) = serde_json::from_slice::<Value>(&payload) {
+                    if val["type"] == "lesson_steps_updated" {
+                        saw_lesson_steps_event = true;
+                    }
+                }
+            }
+            Err(_) => break,
+        }
+    }
+    assert!(
+        saw_lesson_steps_event,
+        "/ws/teacher?video=separate powinien odebrać lesson_steps_updated"
+    );
+
+    // 6. Kolejność zamykania: najpierw /ws/teacher?video=separate, potem /ws/teacher/video -> agenci dostają Off
+    teacher_ctrl.close().await;
+    tokio::time::sleep(std::time::Duration::from_millis(40)).await;
+    teacher_video.close().await;
+
+    for (_, sid, ctrl, _) in &mut agents {
+        let mut got_off = false;
+        for _ in 0..6 {
+            if let Ok((_, f)) =
+                tokio::time::timeout(std::time::Duration::from_millis(500), ctrl.recv_frame()).await
+            {
+                if let Ok(ServerCommand::SetScreenStream {
+                    mode: StreamMode::Off,
+                    ..
+                }) = decode_msgpack::<ServerCommand>(&f)
+                {
+                    got_off = true;
+                    break;
+                }
+            } else {
+                break;
+            }
+        }
+        assert!(
+            got_off,
+            "{sid} powinien otrzymać StreamMode::Off po zamknięciu sesji wideo"
+        );
+    }
+
+    for (_, _, ctrl, video) in agents {
+        video.close().await;
+        ctrl.close().await;
+    }
+}
+
+#[tokio::test]
+async fn dual_channel_closing_teacher_video_first_stops_agent_streams_immediately() {
+    let env = setup_test_env();
+    let cookie = login_cookie(&env.router, "admin123").await;
+    let addr = spawn_http_server(env.router.clone()).await;
+
+    let mut teacher_ctrl = RawWsClient::connect(addr, "/ws/teacher?video=separate", Some(&cookie))
+        .await
+        .expect("teacher ctrl");
+    let _ = teacher_ctrl.recv_frame().await;
+
+    let teacher_video = RawWsClient::connect(addr, "/ws/teacher/video", Some(&cookie))
+        .await
+        .expect("teacher video");
+
+    let mut agent = RawWsClient::connect(addr, "/ws/agent", None)
+        .await
+        .expect("agent ws");
+    let ts = now_epoch_ms();
+    let nonce = "order-test-nonce".to_string();
+    let sig = compute_agent_hmac(&env.psk, "pc_order", &nonce, ts).expect("hmac");
+    agent
+        .send_binary(
+            &encode_msgpack(&AgentMessage::Auth {
+                station_id: "pc_order".to_string(),
+                station_name: "PC Order".to_string(),
+                hostname: "PC-ORDER".to_string(),
+                os_user: "uczen".to_string(),
+                agent_version: "4.0.0".to_string(),
+                nonce,
+                timestamp_ms: ts,
+                hmac_hex: sig,
+                mac_addr: String::new(),
+            })
+            .expect("auth"),
+        )
+        .await;
+    let _ = agent.recv_frame().await; // AuthResult
+
+    let (_, grid_bytes) = agent.recv_frame().await;
+    assert!(matches!(
+        decode_msgpack::<ServerCommand>(&grid_bytes).expect("grid"),
+        ServerCommand::SetScreenStream {
+            mode: StreamMode::Grid,
+            ..
+        }
+    ));
+
+    // Zamykamy /ws/teacher/video PRZED /ws/teacher?video=separate
+    teacher_video.close().await;
+    let (_, off_bytes) =
+        tokio::time::timeout(std::time::Duration::from_secs(2), agent.recv_frame())
+            .await
+            .expect("agent off frame");
+    assert!(matches!(
+        decode_msgpack::<ServerCommand>(&off_bytes).expect("off"),
+        ServerCommand::SetScreenStream {
+            mode: StreamMode::Off,
+            ..
+        }
+    ));
+
+    teacher_ctrl.close().await;
+    agent.close().await;
+}
+
+#[tokio::test]
+async fn wizualne_pogotowie_routes_and_help_queue() {
+    let env = setup_test_env();
+    let cookie = login_cookie(&env.router, "admin123").await;
+
+    // 1. Trasa /uczen serwuje HTML Wizualnego Pogotowia
+    let req_uczen = Request::builder()
+        .method("GET")
+        .uri("/uczen")
+        .body(Body::empty())
+        .expect("uczen req");
+    let (status, _, body) = call_router(&env.router, req_uczen).await;
+    assert_eq!(status, StatusCode::OK);
+    let html = String::from_utf8_lossy(&body);
+    assert!(html.contains("Wizualne Pogotowie"));
+
+    // 2. Nauczyciel zmienia filtr programu na Paint
+    let req_prog = Request::builder()
+        .method("POST")
+        .uri("/api/first-aid/program")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"active_program":"paint"}"#))
+        .expect("prog req");
+    let (status, _, _) = call_router(&env.router, req_prog).await;
+    assert_eq!(status, StatusCode::OK);
+
+    // 3. Publiczny /api/first-aid/state zwraca aktywny filtr programu
+    let req_state = Request::builder()
+        .method("GET")
+        .uri("/api/first-aid/state")
+        .body(Body::empty())
+        .expect("state req");
+    let (status, _, body) = call_router(&env.router, req_state).await;
+    assert_eq!(status, StatusCode::OK);
+    let state_json: Value = serde_json::from_slice(&body).expect("state json");
+    assert_eq!(state_json["active_program"], "paint");
+    assert_eq!(state_json["assistant_available"], true);
+
+    // 4. Pobieranie AsystentUcznia.exe dla nauczyciela
+    let req_dl = Request::builder()
+        .method("GET")
+        .uri("/api/first-aid/download-assistant")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("dl req");
+    let (status, headers, body) = call_router(&env.router, req_dl).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.starts_with(b"MZ"));
+    assert_eq!(
+        headers
+            .get(header::CONTENT_DISPOSITION)
+            .and_then(|v| v.to_str().ok()),
+        Some("attachment; filename=\"AsystentUcznia.exe\"")
+    );
+
+    // 5. Zgłoszenie problemu z panelu ucznia trafia do kolejki pomocy
+    let req_help = Request::builder()
+        .method("POST")
+        .uri("/api/first-aid/help")
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"station_name":"Stanowisko 07","symptom_id":"zapisz_plik","symptom_label":"Zapisz plik","program":"paint"}"#,
+        ))
+        .expect("help req");
+    let (status, _, body) = call_router(&env.router, req_help).await;
+    assert_eq!(status, StatusCode::OK);
+    let help_json: Value = serde_json::from_slice(&body).expect("help json");
+    assert_eq!(help_json["ok"], true);
+    assert_eq!(help_json["queue_pos"], 1);
+    assert!(help_json["note"]
+        .as_str()
+        .unwrap_or("")
+        .contains("Zapisz plik"));
+}
+
+#[tokio::test]
+async fn v410_timer_poll_templates_checkin_submit_and_zip() {
+    let env = setup_test_env();
+    let cookie = login_cookie(&env.router, "admin123").await;
+    let addr = spawn_http_server(env.router.clone()).await;
+
+    // 1. Szablony lekcji: 3 domyślne + tworzenie i usuwanie własnego szablonu
+    let req_state = Request::builder()
+        .method("GET")
+        .uri("/api/state")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("state req");
+    let (st_code, _, st_body) = call_router(&env.router, req_state).await;
+    assert_eq!(st_code, StatusCode::OK);
+    let st_json: Value = serde_json::from_slice(&st_body).expect("state json");
+    assert_eq!(
+        st_json["lesson_templates"]
+            .as_array()
+            .map(|a| a.len())
+            .unwrap_or(0),
+        3
+    );
+
+    let req_tpl_list = Request::builder()
+        .method("GET")
+        .uri("/api/lesson-templates")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("tpl list");
+    let (tpl_st, _, tpl_body) = call_router(&env.router, req_tpl_list).await;
+    assert_eq!(tpl_st, StatusCode::OK);
+    let tpl_json: Value = serde_json::from_slice(&tpl_body).expect("tpl list json");
+    assert_eq!(tpl_json["templates"].as_array().map(|a| a.len()), Some(3));
+
+    let req_tpl_create = Request::builder()
+        .method("POST")
+        .uri("/api/lesson-templates")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"name":"Szablon Testowy","title":"Zadanie testowe","steps":["Krok 1","Krok 2"],"quick_urls":["https://example.org"],"timer_mins":10}"#,
+        ))
+        .expect("tpl create");
+    let (cr_st, _, cr_body) = call_router(&env.router, req_tpl_create).await;
+    assert_eq!(cr_st, StatusCode::OK);
+    let cr_json: Value = serde_json::from_slice(&cr_body).expect("tpl create json");
+    let created_id = cr_json["template"]["id"]
+        .as_str()
+        .expect("created template id")
+        .to_string();
+    assert_eq!(cr_json["templates"].as_array().map(|a| a.len()), Some(4));
+
+    let req_tpl_del = Request::builder()
+        .method("DELETE")
+        .uri(format!("/api/lesson-templates/{created_id}"))
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("tpl del");
+    let (del_st, _, del_body) = call_router(&env.router, req_tpl_del).await;
+    assert_eq!(del_st, StatusCode::OK);
+    let del_json: Value = serde_json::from_slice(&del_body).expect("tpl del json");
+    assert_eq!(del_json["templates"].as_array().map(|a| a.len()), Some(3));
+
+    // 2. Podłączenie agenta 4.1.0 oraz legacy agenta 4.0.1
+    async fn connect_agent(addr: SocketAddr, psk: &str, sid: &str, version: &str) -> RawWsClient {
+        let mut ws = RawWsClient::connect(addr, "/ws/agent", None)
+            .await
+            .expect("agent ws");
+        let ts = now_epoch_ms();
+        let nonce = format!("v410-{sid}-{ts}");
+        let sig = compute_agent_hmac(psk, sid, &nonce, ts).expect("hmac");
+        ws.send_binary(
+            &encode_msgpack(&AgentMessage::Auth {
+                station_id: sid.to_string(),
+                station_name: sid.to_string(),
+                hostname: sid.to_uppercase(),
+                os_user: "uczen".to_string(),
+                agent_version: version.to_string(),
+                nonce,
+                timestamp_ms: ts,
+                hmac_hex: sig,
+                mac_addr: String::new(),
+            })
+            .expect("auth encode"),
+        )
+        .await;
+        let (_, frame) = ws.recv_frame().await;
+        let cmd: ServerCommand = decode_msgpack(&frame).expect("auth decode");
+        assert!(matches!(
+            cmd,
+            ServerCommand::AuthResult { accepted: true, .. }
+        ));
+        ws
+    }
+
+    async fn drain_until<F>(ws: &mut RawWsClient, mut pred: F) -> Vec<ServerCommand>
+    where
+        F: FnMut(&ServerCommand) -> bool,
+    {
+        let mut collected = Vec::new();
+        for _ in 0..10 {
+            match tokio::time::timeout(std::time::Duration::from_millis(350), ws.recv_frame()).await
+            {
+                Ok((_, f)) => {
+                    if let Ok(cmd) = decode_msgpack::<ServerCommand>(&f) {
+                        let matched = pred(&cmd);
+                        collected.push(cmd);
+                        if matched {
+                            return collected;
+                        }
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        collected
+    }
+
+    let mut pc_new = connect_agent(addr, &env.psk, "pc_v410", "4.1.0").await;
+    let mut pc_old = connect_agent(addr, &env.psk, "pc_legacy", "4.0.1").await;
+
+    // 3. Telemetria steps_mask = 0b101
+    pc_new
+        .send_binary(
+            &encode_msgpack(&AgentMessage::Telemetry {
+                session_id: 1,
+                os_user: "uczen".to_string(),
+                helper_connected: true,
+                locked: false,
+                active_window: "Edytor".to_string(),
+                cpu_percent: 12.0,
+                ram_percent: 40.0,
+                ram_used_mb: 2048,
+                ram_total_mb: 8192,
+                content_blocked: false,
+                hand_raised: false,
+                hand_note: String::new(),
+                personalization_locked: false,
+                file_lock_active: false,
+                steps_done: 2,
+                steps_total: 3,
+                steps_mask: 0b101,
+                exam_mode: false,
+            })
+            .expect("telemetry"),
+        )
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+
+    let req_st_after_mask = Request::builder()
+        .method("GET")
+        .uri("/api/state")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("state mask");
+    let (_, _, mask_body) = call_router(&env.router, req_st_after_mask).await;
+    let mask_json: Value = serde_json::from_slice(&mask_body).expect("mask json");
+    let pc_new_json = mask_json["stations"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|s| s["id"] == "pc_v410"))
+        .expect("pc_v410 in state");
+    assert_eq!(pc_new_json["steps_mask"], 0b101);
+    assert_eq!(pc_new_json["steps_done"], 2);
+    assert_eq!(pc_new_json["steps_total"], 3);
+
+    // 4. Minutnik: start -> pause -> resume -> add_seconds -> stop (+ izolacja legacy)
+    for (body_str, expected_active, expected_paused) in [
+        (
+            r#"{"action":"start","duration_secs":300,"label":"Kartkówka"}"#,
+            true,
+            false,
+        ),
+        (r#"{"action":"pause"}"#, true, true),
+        (r#"{"action":"resume"}"#, true, false),
+        (r#"{"action":"add_seconds","delta_secs":60}"#, true, false),
+        (r#"{"action":"stop"}"#, false, false),
+    ] {
+        let req = Request::builder()
+            .method("POST")
+            .uri("/api/timer")
+            .header(header::COOKIE, &cookie)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(body_str))
+            .expect("timer req");
+        let (st, _, resp_body) = call_router(&env.router, req).await;
+        assert_eq!(st, StatusCode::OK, "timer action failed: {body_str}");
+        let j: Value = serde_json::from_slice(&resp_body).expect("timer json");
+        assert_eq!(j["timer"]["active"], expected_active);
+        assert_eq!(j["timer"]["paused"], expected_paused);
+        if expected_active && !expected_paused && body_str.contains("start") {
+            let outdated = j["outdated_stations"].as_array().expect("outdated array");
+            assert!(outdated.iter().any(|v| v == "pc_legacy"));
+        }
+
+        let cmds = drain_until(&mut pc_new, |c| {
+            matches!(
+                c,
+                ServerCommand::SetLessonTimer { active, paused, .. }
+                if *active == expected_active && *paused == expected_paused
+            )
+        })
+        .await;
+        assert!(
+            cmds.iter().any(|c| matches!(
+                c,
+                ServerCommand::SetLessonTimer { active, paused, .. }
+                if *active == expected_active && *paused == expected_paused
+            )),
+            "pc_v410 nie otrzymał SetLessonTimer dla {body_str}"
+        );
+    }
+
+    let legacy_cmds = drain_until(&mut pc_old, |c| {
+        matches!(c, ServerCommand::SetLessonTimer { .. })
+    })
+    .await;
+    assert!(
+        !legacy_cmds
+            .iter()
+            .any(|c| matches!(c, ServerCommand::SetLessonTimer { .. })),
+        "Agent legacy 4.0.1 nie powinien otrzymać SetLessonTimer"
+    );
+
+    // 5. Szybka ankieta (Termometr) + głos ucznia
+    let req_poll = Request::builder()
+        .method("POST")
+        .uri("/api/poll/start")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"preset":"thermometer"}"#))
+        .expect("poll start");
+    let (p_st, _, p_body) = call_router(&env.router, req_poll).await;
+    assert_eq!(p_st, StatusCode::OK);
+    let p_json: Value = serde_json::from_slice(&p_body).expect("poll start json");
+    let poll_id = p_json["poll"]["id"].as_str().expect("poll id").to_string();
+    let opt_id = p_json["poll"]["options"][0]["id"]
+        .as_str()
+        .expect("opt id")
+        .to_string();
+
+    let poll_cmds = drain_until(&mut pc_new, |c| matches!(c, ServerCommand::SetPoll { .. })).await;
+    assert!(poll_cmds
+        .iter()
+        .any(|c| matches!(c, ServerCommand::SetPoll { poll } if poll.active)));
+
+    pc_new
+        .send_binary(
+            &encode_msgpack(&AgentMessage::StudentPollVote {
+                poll_id: poll_id.clone(),
+                option_id: opt_id.clone(),
+            })
+            .expect("poll vote"),
+        )
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+
+    let req_state_poll = Request::builder()
+        .method("GET")
+        .uri("/api/state")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("state poll");
+    let (_, _, sp_body) = call_router(&env.router, req_state_poll).await;
+    let sp_json: Value = serde_json::from_slice(&sp_body).expect("sp json");
+    assert_eq!(sp_json["active_poll"]["responses"]["pc_v410"], opt_id);
+
+    let req_poll_stop = Request::builder()
+        .method("POST")
+        .uri("/api/poll/stop")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"clear":true}"#))
+        .expect("poll stop");
+    let (ps_st, _, _) = call_router(&env.router, req_poll_stop).await;
+    assert_eq!(ps_st, StatusCode::OK);
+
+    // 6. Meldunek ucznia (Check-in)
+    let req_checkin = Request::builder()
+        .method("POST")
+        .uri("/api/checkin/request")
+        .header(header::COOKIE, &cookie)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(
+            r#"{"station_ids":["pc_v410","pc_legacy"],"prompt":"Podaj imię"}"#,
+        ))
+        .expect("checkin req");
+    let (ck_st, _, ck_body) = call_router(&env.router, req_checkin).await;
+    assert_eq!(ck_st, StatusCode::OK);
+    let ck_json: Value = serde_json::from_slice(&ck_body).expect("ck json");
+    assert_eq!(ck_json["sent_count"], 1);
+    assert!(ck_json["outdated_stations"]
+        .as_array()
+        .map(|a| a.iter().any(|v| v == "pc_legacy"))
+        .unwrap_or(false));
+
+    let ck_cmds = drain_until(&mut pc_new, |c| {
+        matches!(c, ServerCommand::RequestStudentCheckin { .. })
+    })
+    .await;
+    assert!(ck_cmds
+        .iter()
+        .any(|c| matches!(c, ServerCommand::RequestStudentCheckin { .. })));
+
+    pc_new
+        .send_binary(
+            &encode_msgpack(&AgentMessage::StudentCheckin {
+                student_name: "Jan Kowalski".to_string(),
+            })
+            .expect("checkin reply"),
+        )
+        .await;
+    tokio::time::sleep(std::time::Duration::from_millis(60)).await;
+
+    // 7. Oddawanie pracy przez ucznia + ZIP + podgląd inline XSS-safe
+    for (fname, fbytes) in [
+        ("zadanie.txt", b"Wynik zadania: 42".as_slice()),
+        ("notatka.html", b"<script>alert(1)</script>".as_slice()),
+    ] {
+        pc_new
+            .send_binary(
+                &encode_msgpack(&AgentMessage::StudentWorkSubmit {
+                    file_name: fname.to_string(),
+                    bytes: fbytes.to_vec(),
+                })
+                .expect("submit work"),
+            )
+            .await;
+
+        let ack_cmds = drain_until(&mut pc_new, |c| {
+            matches!(c, ServerCommand::ShowMessage { message, .. } if message.contains("Odebrano") || message.contains("Praca"))
+        })
+        .await;
+        assert!(
+            ack_cmds.iter().any(|c| matches!(
+                c,
+                ServerCommand::ShowMessage { message, .. }
+                    if message.contains("Odebrano") || message.contains("Praca")
+            )),
+            "Brak potwierdzenia ShowMessage dla {fname}: {ack_cmds:?}"
+        );
+    }
+
+    let req_state_submit = Request::builder()
+        .method("GET")
+        .uri("/api/state")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("state submit");
+    let (_, _, sub_body) = call_router(&env.router, req_state_submit).await;
+    let sub_json: Value = serde_json::from_slice(&sub_body).expect("submit json");
+    let pc_after_submit = sub_json["stations"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|s| s["id"] == "pc_v410"))
+        .expect("pc_v410 submit");
+    assert_eq!(pc_after_submit["student_name"], "Jan Kowalski");
+    assert_eq!(pc_after_submit["work_submitted_count"], 2);
+
+    let batch_name = sub_json["collected_batches"][0]["batch"]
+        .as_str()
+        .expect("batch name")
+        .to_string();
+    assert!(batch_name.starts_with("Oddane_"));
+
+    // Pobierz paczkę ZIP
+    let req_zip = Request::builder()
+        .method("GET")
+        .uri(format!("/api/collected/{batch_name}/zip"))
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("zip req");
+    let (zip_st, zip_headers, zip_body) = call_router(&env.router, req_zip).await;
+    assert_eq!(zip_st, StatusCode::OK);
+    assert_eq!(
+        zip_headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("application/zip")
+    );
+    assert!(zip_body.starts_with(b"PK\x03\x04"));
+    let zip_lossy = String::from_utf8_lossy(&zip_body);
+    assert!(zip_lossy.contains("Jan_Kowalski") || zip_lossy.contains("zadanie.txt"));
+    assert!(zip_lossy.contains("notatka.html"));
+
+    // Znajdź dokładną nazwę zapisanego pliku .html i sprawdź ?inline=1 (XSS protection)
+    let html_file = sub_json["collected_batches"][0]["files"]
+        .as_array()
+        .and_then(|arr| {
+            arr.iter()
+                .filter_map(|f| f["file_name"].as_str())
+                .find(|name| name.ends_with(".html"))
+        })
+        .expect("html file in batch")
+        .to_string();
+
+    let req_inline = Request::builder()
+        .method("GET")
+        .uri(format!("/api/collected/{batch_name}/{html_file}?inline=1"))
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("inline req");
+    let (in_st, in_headers, in_body) = call_router(&env.router, req_inline).await;
+    assert_eq!(in_st, StatusCode::OK);
+    assert_eq!(
+        in_headers
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok()),
+        Some("text/plain; charset=utf-8")
+    );
+    assert_eq!(
+        in_headers
+            .get("x-content-type-options")
+            .and_then(|v| v.to_str().ok()),
+        Some("nosniff")
+    );
+    assert_eq!(&in_body[..], b"<script>alert(1)</script>");
+
+    // 8. Reset sali czyści sesję ucznia i wysyła ClearStudentSession tylko do >= 4.1.0
+    let req_reset = Request::builder()
+        .method("POST")
+        .uri("/api/reset-room")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("reset room");
+    let (rst_st, _, _) = call_router(&env.router, req_reset).await;
+    assert_eq!(rst_st, StatusCode::OK);
+
+    let rst_new_cmds = drain_until(&mut pc_new, |c| {
+        matches!(c, ServerCommand::ClearStudentSession)
+    })
+    .await;
+    assert!(rst_new_cmds
+        .iter()
+        .any(|c| matches!(c, ServerCommand::ClearStudentSession)));
+
+    let rst_old_cmds = drain_until(&mut pc_old, |c| {
+        matches!(c, ServerCommand::ClearStudentSession)
+    })
+    .await;
+    assert!(!rst_old_cmds
+        .iter()
+        .any(|c| matches!(c, ServerCommand::ClearStudentSession)));
+
+    let req_state_final = Request::builder()
+        .method("GET")
+        .uri("/api/state")
+        .header(header::COOKIE, &cookie)
+        .body(Body::empty())
+        .expect("state final");
+    let (_, _, final_body) = call_router(&env.router, req_state_final).await;
+    let final_json: Value = serde_json::from_slice(&final_body).expect("final json");
+    let pc_final = final_json["stations"]
+        .as_array()
+        .and_then(|arr| arr.iter().find(|s| s["id"] == "pc_v410"))
+        .expect("pc_v410 final");
+    assert_eq!(pc_final["student_name"], "");
+    assert_eq!(pc_final["work_submitted_count"], 0);
+    assert_eq!(pc_final["steps_mask"], 0);
+
+    pc_new.close().await;
+    pc_old.close().await;
 }

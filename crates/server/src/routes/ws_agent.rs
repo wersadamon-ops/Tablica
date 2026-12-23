@@ -1,6 +1,6 @@
-use super::files::save_collected_batch_files;
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
+use tablica_protocol::video_frame::{decode_agent_binary_frame, AGENT_VIDEO_FRAME_MAGIC};
 
 pub(super) async fn ws_agent_upgrade(
     ws: WebSocketUpgrade,
@@ -14,6 +14,20 @@ pub(super) async fn ws_agent_upgrade(
     ws.max_message_size(MAX_WS_FRAME_BYTES)
         .max_frame_size(MAX_WS_FRAME_BYTES)
         .on_upgrade(move |socket| handle_agent_socket(socket, state, peer_ip))
+}
+
+pub(super) async fn ws_agent_video_upgrade(
+    ws: WebSocketUpgrade,
+    State(state): State<SharedState>,
+    connect_info: Option<ConnectInfo<SocketAddr>>,
+) -> Response {
+    let peer_ip = connect_info
+        .map(|ci| ci.0.ip().to_string())
+        .unwrap_or_else(|| "0.0.0.0".to_string());
+
+    ws.max_message_size(MAX_WS_FRAME_BYTES)
+        .max_frame_size(MAX_WS_FRAME_BYTES)
+        .on_upgrade(move |socket| handle_agent_video_socket(socket, state, peer_ip))
 }
 
 pub(super) async fn send_agent_command_ws(
@@ -59,6 +73,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                     accepted: false,
                     reason: "Oczekiwano ramki binarnej Auth".to_string(),
                     assigned_id: String::new(),
+                    video_token: None,
                 },
             )
             .await;
@@ -95,6 +110,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                     accepted: false,
                     reason: "Pierwszy komunikat musi być AgentMessage::Auth".to_string(),
                     assigned_id: String::new(),
+                    video_token: None,
                 },
             )
             .await;
@@ -137,6 +153,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
         auth_ok,
         reason,
         conn_id,
+        video_token,
         initial_stream_cmd,
         initial_steps_cmd,
         initial_mode_cmds,
@@ -164,6 +181,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 0,
                 None,
                 None,
+                None,
                 Vec::new(),
                 Vec::new(),
                 None,
@@ -177,6 +195,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 0,
                 None,
                 None,
+                None,
                 Vec::new(),
                 Vec::new(),
                 None,
@@ -185,6 +204,13 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
             )
         } else {
             let conn_id = guard.allocate_conn_id();
+            let video_token = generate_random_hex(32);
+            let (conn_shutdown_tx, _conn_shutdown_rx) = watch::channel(false);
+            if let Some(prev_conn) = guard.agents.get(&assigned_id) {
+                if let Some(ref prev_tx) = prev_conn.conn_shutdown_tx {
+                    let _ = prev_tx.send(true);
+                }
+            }
             let fallback_idx = (guard.agents.len() as u32) + 1;
             let display_name = normalize_station_name(&raw_station_name, fallback_idx);
             let desk_slot = guard.layout.placements.get(&assigned_id).cloned();
@@ -198,6 +224,16 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 .get(&assigned_id)
                 .map(|c| c.summary.unread_chat_count)
                 .unwrap_or(0);
+            let prev_student_name = guard
+                .agents
+                .get(&assigned_id)
+                .map(|c| c.summary.student_name.clone())
+                .unwrap_or_default();
+            let prev_submitted_count = guard
+                .agents
+                .get(&assigned_id)
+                .map(|c| c.summary.work_submitted_count)
+                .unwrap_or(0);
             let is_moderator = guard.moderators.contains(&assigned_id);
             let cleaned_mac = raw_mac_addr.trim().to_ascii_uppercase();
             let final_mac = if !cleaned_mac.is_empty() && parse_mac_bytes(&cleaned_mac).is_some() {
@@ -207,7 +243,6 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
             };
 
             guard.demo_target_ids.remove(&assigned_id);
-            let is_v27 = supports_v27_system_lockdown(&agent_version);
             let is_v30 = supports_v30_cockpit(&agent_version);
             let current_mode = guard.classroom_mode;
             let lock_msg = guard.classroom_lock_message.clone();
@@ -232,7 +267,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 ram_percent: 0.0,
                 ram_used_mb: 0,
                 ram_total_mb: 0,
-                content_blocked: is_v27 || current_mode == ClassroomMode::Exam,
+                content_blocked: current_mode == ClassroomMode::Exam,
                 exam_mode: current_mode == ClassroomMode::Exam,
                 hand_raised: false,
                 hand_note: String::new(),
@@ -240,12 +275,15 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 hand_raised_at_ms: 0,
                 demo_mode: false,
                 personalization_locked: true,
-                file_lock_active: is_v27,
+                file_lock_active: false,
                 steps_done: 0,
                 steps_total: 0,
+                steps_mask: 0,
                 voice_receiving: false,
                 is_moderator,
                 unread_chat_count: prev_unread,
+                student_name: prev_student_name,
+                work_submitted_count: prev_submitted_count,
                 mac_addr: final_mac,
                 agent_version: agent_version.clone(),
                 stream_mode: StreamMode::Off,
@@ -257,6 +295,8 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 assigned_id.clone(),
                 AgentConn {
                     conn_id,
+                    video_token: Some(video_token.clone()),
+                    conn_shutdown_tx: Some(conn_shutdown_tx),
                     summary,
                     cmd_tx: Some(cmd_tx.clone()),
                     input_tx: Some(input_tx.clone()),
@@ -264,7 +304,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                     demo_cursor_tx: Some(demo_cursor_tx),
                     demo_via_relay: false,
                     demo_needs_keyframe: false,
-                    demo_relay_role: tablica_shared::protocol::DemoRelayRole::Off,
+                    demo_relay_role: tablica_protocol::protocol::DemoRelayRole::Off,
                     voice_raw_tx: Some(voice_raw_tx),
                     peer_ip: peer_ip.clone(),
                 },
@@ -322,7 +362,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
 
             let rebalance_cmds = guard.maybe_rebalance_grid_streams(Some(&assigned_id));
             let send_stream =
-                if guard.active_teachers > 0 || guard.is_watched_by_moderator(&assigned_id) {
+                if guard.active_teacher_video > 0 || guard.is_watched_by_moderator(&assigned_id) {
                     Some(initial_cmd)
                 } else {
                     None
@@ -355,6 +395,8 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                     initial_mode_cmds.push(ServerCommand::SetLockScreen {
                         active: true,
                         message: lock_msg,
+                        soft_pause: true,
+                        grace_secs: 0,
                     });
                     if is_v30 {
                         initial_mode_cmds.push(ServerCommand::SetAudioMute { muted: true });
@@ -379,10 +421,30 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 }
                 ClassroomMode::Work | ClassroomMode::Demo => {}
             }
+            if supports_v41_features(&agent_version) {
+                let timer_snap = guard.current_timer_snapshot();
+                if timer_snap.active {
+                    initial_mode_cmds.push(ServerCommand::SetLessonTimer {
+                        active: true,
+                        label: timer_snap.label,
+                        remaining_secs: timer_snap.remaining_secs,
+                        paused: timer_snap.paused,
+                        duration_secs: timer_snap.duration_secs,
+                    });
+                }
+                if let Some(ref poll) = guard.active_poll {
+                    if poll.active && !poll.responses.contains_key(&assigned_id) {
+                        initial_mode_cmds.push(ServerCommand::SetPoll {
+                            poll: poll.to_prompt(),
+                        });
+                    }
+                }
+            }
             (
                 true,
                 "OK".to_string(),
                 conn_id,
+                Some(video_token),
                 send_stream,
                 initial_steps_cmd,
                 initial_mode_cmds,
@@ -402,6 +464,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
                 accepted: false,
                 reason,
                 assigned_id: String::new(),
+                video_token: None,
             },
         )
         .await;
@@ -438,6 +501,7 @@ pub(super) async fn handle_agent_socket(socket: WebSocket, state: SharedState, p
             accepted: true,
             reason,
             assigned_id: assigned_id.clone(),
+            video_token,
         },
     )
     .await
@@ -597,11 +661,15 @@ pub(super) async fn cleanup_agent_conn(state: &SharedState, station_id: &str, co
                 conn.summary.stream_mode = StreamMode::Off;
                 conn.cmd_tx = None;
                 conn.input_tx = None;
+                conn.video_token = None;
+                if let Some(shutdown_tx) = conn.conn_shutdown_tx.take() {
+                    let _ = shutdown_tx.send(true);
+                }
                 conn.demo_raw_tx = None;
                 conn.demo_cursor_tx = None;
                 conn.demo_via_relay = false;
                 conn.demo_needs_keyframe = false;
-                conn.demo_relay_role = tablica_shared::protocol::DemoRelayRole::Off;
+                conn.demo_relay_role = tablica_protocol::protocol::DemoRelayRole::Off;
                 conn.voice_raw_tx = None;
                 went_offline = true;
                 updated_summary = Some(conn.summary.clone());
@@ -678,6 +746,7 @@ pub(super) async fn handle_agent_message(
             file_lock_active,
             steps_done,
             steps_total,
+            steps_mask,
             exam_mode,
         } => {
             let clean_hand_note: String = hand_note
@@ -732,9 +801,11 @@ pub(super) async fn handle_agent_message(
                     if helper_connected {
                         conn.summary.steps_done = steps_done;
                         conn.summary.steps_total = steps_total;
+                        conn.summary.steps_mask = steps_mask;
                     } else {
                         conn.summary.steps_done = 0;
                         conn.summary.steps_total = 0;
+                        conn.summary.steps_mask = 0;
                     }
                     conn.summary.last_seen_ms = now_epoch_ms();
                     snapshot = Some(conn.summary.clone());
@@ -767,28 +838,23 @@ pub(super) async fn handle_agent_message(
             is_keyframe,
             bytes,
         } => {
-            if !accepting_frames.load(Ordering::Relaxed) || frame_tx.receiver_count() == 0 {
-                return;
-            }
-            if let Some(packet) =
-                encode_teacher_binary_frame(station_id, width, height, format, is_keyframe, &bytes)
-            {
-                if format != ImageFormat::TileDelta {
-                    let stored = StoredFrame {
-                        width,
-                        height,
-                        format,
-                        is_keyframe,
-                        packet: packet.clone(),
-                        timestamp_ms: now_epoch_ms(),
-                    };
-                    latest_frames
-                        .write()
-                        .await
-                        .insert(station_id.to_string(), stored);
-                }
-                let _ = frame_tx.send(packet);
-            }
+            let sink = VideoFrameSink {
+                latest_frames,
+                frame_tx,
+                accepting_frames,
+            };
+            process_incoming_video_frame(
+                &sink,
+                IncomingVideoFrame {
+                    station_id,
+                    width,
+                    height,
+                    format,
+                    is_keyframe,
+                    bytes: &bytes,
+                },
+            )
+            .await;
         }
         AgentMessage::ShellOutput {
             request_id,
@@ -822,7 +888,7 @@ pub(super) async fn handle_agent_message(
                         version,
                         stage: UpdateStage::Failed,
                         message: format!(
-                            "Awaryjna podmiana v2.0.0 nie powiodła się (kod wyjścia {code_str})."
+                            "Awaryjna podmiana OTA nie powiodła się (kod wyjścia {code_str})."
                         ),
                     });
                 }
@@ -859,19 +925,24 @@ pub(super) async fn handle_agent_message(
             files,
             error,
         } => {
-            let (collected_dir, station_name) = {
+            let (collected_dir, station_name, student_name) = {
                 let guard = state.read().await;
-                let name = guard
+                let (name, student) = guard
                     .agents
                     .get(station_id)
-                    .map(|c| c.summary.name.clone())
-                    .unwrap_or_else(|| station_id.to_string());
-                (guard.paths.collected_dir.clone(), name)
+                    .map(|c| (c.summary.name.clone(), c.summary.student_name.clone()))
+                    .unwrap_or_else(|| (station_id.to_string(), String::new()));
+                (guard.paths.collected_dir.clone(), name, student)
             };
 
-            let save_res =
-                save_collected_batch_files(&collected_dir, &batch_folder, &station_name, files)
-                    .await;
+            let save_res = files::save_collected_batch_files_with_student(
+                &collected_dir,
+                &batch_folder,
+                &station_name,
+                &student_name,
+                files,
+            )
+            .await;
 
             let mut guard = state.write().await;
             guard.refresh_collected_batches();
@@ -921,15 +992,16 @@ pub(super) async fn handle_agent_message(
                         (active_conn_id, guard.ota_pending.get_mut(station_id))
                     {
                         if pending.conn_id == curr_conn_id
-                            && pending.is_legacy_v200
                             && !pending.rescue_dispatched
                             && !pending.expected_sha256.is_empty()
                         {
                             pending.rescue_dispatched = true;
+                            let delay_ms = if pending.is_legacy_v200 { 2500 } else { 8000 };
                             Some((
                                 curr_conn_id,
                                 pending.target_version.clone(),
                                 pending.expected_sha256.clone(),
+                                delay_ms,
                             ))
                         } else {
                             None
@@ -942,11 +1014,11 @@ pub(super) async fn handle_agent_message(
                 }
             };
 
-            if let Some((old_conn_id, target_version, expected_sha256)) = rescue_task {
+            if let Some((old_conn_id, target_version, expected_sha256, delay_ms)) = rescue_task {
                 let state_clone = state.clone();
                 let sid = station_id.to_string();
                 tokio::spawn(async move {
-                    tokio::time::sleep(Duration::from_millis(2500)).await;
+                    tokio::time::sleep(Duration::from_millis(delay_ms)).await;
                     let maybe_cmd_tx = {
                         let guard = state_clone.read().await;
                         let pending_ok = guard
@@ -958,10 +1030,7 @@ pub(super) async fn handle_agent_message(
                             None
                         } else {
                             guard.agents.get(&sid).and_then(|conn| {
-                                if conn.summary.online
-                                    && conn.conn_id == old_conn_id
-                                    && conn.summary.agent_version.trim() == "2.0.0"
-                                {
+                                if conn.summary.online && conn.conn_id == old_conn_id {
                                     conn.cmd_tx.clone()
                                 } else {
                                     None
@@ -988,14 +1057,14 @@ pub(super) async fn handle_agent_message(
                         tracing::info!(
                             station_id = %sid,
                             target_version = %target_version,
-                            "Wysłano zdalną procedurę podmiany OTA dla starszego agenta v2.0.0"
+                            "Wysłano automatyczną awaryjną podmianę OTA przez Harmonogram Zadań (SYSTEM)"
                         );
                         let guard = state_clone.read().await;
                         guard.emit_teacher_event(&TeacherWsEvent::UpdateStatus {
                             station_id: sid,
                             version: target_version,
                             stage: UpdateStage::Restarting,
-                            message: "Wykryto agenta v2.0.0 — uruchamianie procedury podmiany i restartu usługi...".to_string(),
+                            message: "Agent nie zrestartował się automatycznie — uruchamianie niezawodnej podmiany przez Harmonogram Zadań (SYSTEM)...".to_string(),
                         });
                     }
                 });
@@ -1025,10 +1094,10 @@ pub(super) async fn handle_agent_message(
                         && conn.summary.demo_mode
                         && (was_via_relay
                             || conn.demo_relay_role
-                                == tablica_shared::protocol::DemoRelayRole::Leaf)
+                                == tablica_protocol::protocol::DemoRelayRole::Leaf)
                     {
                         conn.demo_needs_keyframe = true;
-                        conn.demo_relay_role = tablica_shared::protocol::DemoRelayRole::Direct;
+                        conn.demo_relay_role = tablica_protocol::protocol::DemoRelayRole::Direct;
                         if let (Some(tx), Some(kf)) = (conn.demo_raw_tx.as_ref(), latest_kf) {
                             resend_kf = Some((tx.clone(), kf));
                         }
@@ -1041,7 +1110,7 @@ pub(super) async fn handle_agent_message(
             }
         }
         AgentMessage::StudentChatMessage { text } => {
-            let clean = tablica_shared::model::sanitize_chat_text(&text);
+            let clean = tablica_protocol::model::sanitize_chat_text(&text);
             if clean.is_empty() {
                 return;
             }
@@ -1051,10 +1120,10 @@ pub(super) async fn handle_agent_message(
                 .get(station_id)
                 .map(|c| c.summary.name.clone())
                 .unwrap_or_else(|| station_id.to_string());
-            let msg = tablica_shared::model::ChatMessage {
+            let msg = tablica_protocol::model::ChatMessage {
                 id: Uuid::new_v4().to_string(),
                 station_id: station_id.to_string(),
-                sender_role: tablica_shared::model::ChatSenderRole::Student,
+                sender_role: tablica_protocol::model::ChatSenderRole::Student,
                 sender_id: station_id.to_string(),
                 sender_name,
                 text: clean,
@@ -1062,14 +1131,375 @@ pub(super) async fn handle_agent_message(
             };
             guard.push_chat_message(msg);
         }
+        AgentMessage::StudentPollVote { poll_id, option_id } => {
+            let mut guard = state.write().await;
+            let updated_poll = if let Some(ref mut poll) = guard.active_poll {
+                if poll.active
+                    && poll.id == poll_id
+                    && poll.options.iter().any(|o| o.id == option_id)
+                {
+                    poll.responses.insert(station_id.to_string(), option_id);
+                    Some(poll.clone())
+                } else {
+                    None
+                }
+            } else {
+                None
+            };
+            if let Some(poll) = updated_poll {
+                guard.emit_teacher_event(&TeacherWsEvent::PollUpdated { poll: Some(poll) });
+            }
+        }
+        AgentMessage::StudentCheckin { student_name } => {
+            let clean = tablica_protocol::model::sanitize_student_name(&student_name);
+            let mut guard = state.write().await;
+            if let Some(conn) = guard.agents.get_mut(station_id) {
+                conn.summary.student_name = clean;
+                conn.summary.last_seen_ms = now_epoch_ms();
+                let summary = conn.summary.clone();
+                guard.emit_station_upsert(&summary);
+            }
+        }
+        AgentMessage::StudentWorkSubmit { file_name, bytes } => {
+            if bytes.is_empty() || bytes.len() > tablica_protocol::MAX_STUDENT_SUBMIT_BYTES {
+                tracing::warn!(
+                    station_id = %station_id,
+                    len = bytes.len(),
+                    "Odrzucono samodzielne oddanie pracy o nieprawidłowym rozmiarze"
+                );
+                return;
+            }
+            let clean_name = sanitize_file_name(&file_name, "praca.bin");
+            let batch_folder = format!("Oddane_{}", chrono::Local::now().format("%Y-%m-%d"));
+            let (collected_dir, station_name, student_name) = {
+                let guard = state.read().await;
+                let (name, student) = guard
+                    .agents
+                    .get(station_id)
+                    .map(|c| (c.summary.name.clone(), c.summary.student_name.clone()))
+                    .unwrap_or_else(|| (station_id.to_string(), String::new()));
+                (guard.paths.collected_dir.clone(), name, student)
+            };
+
+            let entry = tablica_protocol::protocol::CollectedFileEntry {
+                relative_path: clean_name.clone(),
+                bytes,
+            };
+            let save_res = files::save_collected_batch_files_with_student(
+                &collected_dir,
+                &batch_folder,
+                &station_name,
+                &student_name,
+                vec![entry],
+            )
+            .await;
+
+            let maybe_ack = {
+                let mut guard = state.write().await;
+                guard.refresh_collected_batches();
+                match save_res {
+                    Ok((safe_batch, saved_files)) => {
+                        let cmd_tx = if let Some(conn) = guard.agents.get_mut(station_id) {
+                            conn.summary.work_submitted_count =
+                                conn.summary.work_submitted_count.saturating_add(1);
+                            conn.summary.last_seen_ms = now_epoch_ms();
+                            let summary = conn.summary.clone();
+                            let tx = conn.cmd_tx.clone();
+                            guard.emit_station_upsert(&summary);
+                            tx
+                        } else {
+                            None
+                        };
+                        guard.emit_teacher_event(&TeacherWsEvent::CollectedFiles {
+                            station_id: station_id.to_string(),
+                            request_id: format!("submit_{}", Uuid::new_v4()),
+                            batch_folder: safe_batch,
+                            saved_files,
+                            error: None,
+                        });
+                        cmd_tx.map(|tx| {
+                            (
+                                tx,
+                                ServerCommand::ShowMessage {
+                                    message: format!(
+                                        "Praca \"{}\" została oddana nauczycielowi!",
+                                        clean_name
+                                    ),
+                                    duration_secs: 6,
+                                },
+                            )
+                        })
+                    }
+                    Err(err) => {
+                        tracing::error!(station_id = %station_id, error = %err, "Błąd zapisu oddanej pracy ucznia");
+                        None
+                    }
+                }
+            };
+            if let Some((tx, cmd)) = maybe_ack {
+                dispatch_commands(vec![(tx, cmd)]).await;
+            }
+        }
         AgentMessage::Pong { .. } => {
             let mut guard = state.write().await;
             if let Some(conn) = guard.agents.get_mut(station_id) {
                 conn.summary.last_seen_ms = now_epoch_ms();
             }
         }
-        AgentMessage::Auth { .. } => {
-            tracing::warn!(station_id = %station_id, "Zignorowano powtórny komunikat Auth");
+        AgentMessage::Auth { .. } | AgentMessage::VideoAuth { .. } => {
+            tracing::warn!(station_id = %station_id, "Zignorowano komunikat autoryzacji na aktywnym gnieździe");
         }
     }
+}
+
+struct VideoFrameSink<'a> {
+    latest_frames: &'a Arc<RwLock<HashMap<String, StoredFrame>>>,
+    frame_tx: &'a broadcast::Sender<Bytes>,
+    accepting_frames: &'a Arc<AtomicBool>,
+}
+
+struct IncomingVideoFrame<'a> {
+    station_id: &'a str,
+    width: u32,
+    height: u32,
+    format: ImageFormat,
+    is_keyframe: bool,
+    bytes: &'a [u8],
+}
+
+async fn process_incoming_video_frame(sink: &VideoFrameSink<'_>, frame: IncomingVideoFrame<'_>) {
+    if !sink.accepting_frames.load(Ordering::Relaxed) || sink.frame_tx.receiver_count() == 0 {
+        return;
+    }
+    if let Some(packet) = encode_teacher_binary_frame(
+        frame.station_id,
+        frame.width,
+        frame.height,
+        frame.format,
+        frame.is_keyframe,
+        frame.bytes,
+    ) {
+        if frame.format != ImageFormat::TileDelta {
+            let stored = StoredFrame {
+                width: frame.width,
+                height: frame.height,
+                format: frame.format,
+                is_keyframe: frame.is_keyframe,
+                packet: packet.clone(),
+                timestamp_ms: now_epoch_ms(),
+            };
+            sink.latest_frames
+                .write()
+                .await
+                .insert(frame.station_id.to_string(), stored);
+        }
+        let _ = sink.frame_tx.send(packet);
+    }
+}
+
+pub(super) async fn handle_agent_video_socket(
+    socket: WebSocket,
+    state: SharedState,
+    peer_ip: String,
+) {
+    let (mut ws_tx, mut ws_rx) = socket.split();
+
+    let first_msg = timeout(Duration::from_secs(AGENT_AUTH_TIMEOUT_SECS), ws_rx.next()).await;
+    let auth_bytes = match first_msg {
+        Ok(Some(Ok(Message::Binary(data)))) => data,
+        _ => {
+            let _ = send_agent_command_ws(
+                &mut ws_tx,
+                &ServerCommand::AuthResult {
+                    accepted: false,
+                    reason: "Oczekiwano ramki binarnej VideoAuth".to_string(),
+                    assigned_id: String::new(),
+                    video_token: None,
+                },
+            )
+            .await;
+            return;
+        }
+    };
+
+    let (raw_station_id, raw_video_token) = match decode_msgpack::<AgentMessage>(&auth_bytes) {
+        Ok(AgentMessage::VideoAuth {
+            station_id,
+            video_token,
+        }) => (station_id, video_token),
+        _ => {
+            let _ = send_agent_command_ws(
+                &mut ws_tx,
+                &ServerCommand::AuthResult {
+                    accepted: false,
+                    reason: "Pierwszy komunikat musi być AgentMessage::VideoAuth".to_string(),
+                    assigned_id: String::new(),
+                    video_token: None,
+                },
+            )
+            .await;
+            return;
+        }
+    };
+
+    let clean_sid = sanitize_station_id(&raw_station_id);
+    let clean_tok = raw_video_token.trim();
+
+    let verified = if clean_sid.is_empty() || clean_tok.is_empty() {
+        None
+    } else {
+        let guard = state.read().await;
+        guard.agents.get(&clean_sid).and_then(|conn| {
+            let token_ok = conn.summary.online
+                && conn.video_token.as_deref().is_some_and(|expected| {
+                    constant_time_eq(expected.as_bytes(), clean_tok.as_bytes())
+                });
+            if !token_ok {
+                return None;
+            }
+            let shutdown_rx = conn.conn_shutdown_tx.as_ref().map(|tx| tx.subscribe())?;
+            Some((
+                conn.conn_id,
+                shutdown_rx,
+                guard.frame_tx.clone(),
+                guard.latest_frames.clone(),
+                guard.accepting_frames.clone(),
+            ))
+        })
+    };
+
+    let Some((conn_id, mut conn_shutdown_rx, frame_tx, latest_frames, accepting_frames)) = verified
+    else {
+        tracing::warn!(
+            station_id = %raw_station_id,
+            %peer_ip,
+            "Odrzucono autoryzację kanału wideo /ws/agent/video"
+        );
+        let _ = send_agent_command_ws(
+            &mut ws_tx,
+            &ServerCommand::AuthResult {
+                accepted: false,
+                reason: "Nieprawidłowy lub wygasły video_token".to_string(),
+                assigned_id: String::new(),
+                video_token: None,
+            },
+        )
+        .await;
+        return;
+    };
+
+    if !send_agent_command_ws(
+        &mut ws_tx,
+        &ServerCommand::AuthResult {
+            accepted: true,
+            reason: "OK".to_string(),
+            assigned_id: clean_sid.clone(),
+            video_token: None,
+        },
+    )
+    .await
+    {
+        return;
+    }
+
+    tracing::debug!(
+        station_id = %clean_sid,
+        conn_id,
+        %peer_ip,
+        "Kanał wideo /ws/agent/video połączony"
+    );
+
+    let mut ping_ticker = interval(Duration::from_secs(25));
+    ping_ticker.tick().await;
+    let mut last_rx = tokio::time::Instant::now();
+    const VIDEO_IDLE_TIMEOUT_SECS: u64 = 75;
+
+    loop {
+        tokio::select! {
+            biased;
+            shutdown_res = conn_shutdown_rx.changed() => {
+                if shutdown_res.is_err() || *conn_shutdown_rx.borrow() {
+                    break;
+                }
+            }
+            maybe_ws = ws_rx.next() => {
+                match maybe_ws {
+                    Some(Ok(Message::Binary(bytes))) => {
+                        last_rx = tokio::time::Instant::now();
+                        if bytes.first().copied() == Some(AGENT_VIDEO_FRAME_MAGIC) {
+                            if !accepting_frames.load(Ordering::Relaxed)
+                                || frame_tx.receiver_count() == 0
+                            {
+                                continue;
+                            }
+                            if let Some(frame) = decode_agent_binary_frame(&bytes) {
+                                let sink = VideoFrameSink {
+                                    latest_frames: &latest_frames,
+                                    frame_tx: &frame_tx,
+                                    accepting_frames: &accepting_frames,
+                                };
+                                process_incoming_video_frame(
+                                    &sink,
+                                    IncomingVideoFrame {
+                                        station_id: &clean_sid,
+                                        width: frame.width,
+                                        height: frame.height,
+                                        format: frame.format,
+                                        is_keyframe: frame.is_keyframe,
+                                        bytes: frame.payload,
+                                    },
+                                )
+                                .await;
+                            } else {
+                                tracing::warn!(
+                                    station_id = %clean_sid,
+                                    len = bytes.len(),
+                                    "Nieprawidłowa binarna ramka wideo 0x02 na /ws/agent/video"
+                                );
+                            }
+                        } else {
+                            tracing::debug!(
+                                station_id = %clean_sid,
+                                magic = ?bytes.first(),
+                                "Zignorowano nieobsługiwaną ramkę binarną na /ws/agent/video"
+                            );
+                        }
+                    }
+                    Some(Ok(Message::Ping(payload))) => {
+                        last_rx = tokio::time::Instant::now();
+                        if !matches!(
+                            timeout(Duration::from_secs(10), ws_tx.send(Message::Pong(payload)))
+                                .await,
+                            Ok(Ok(()))
+                        ) {
+                            break;
+                        }
+                    }
+                    Some(Ok(Message::Pong(_))) => {
+                        last_rx = tokio::time::Instant::now();
+                    }
+                    Some(Ok(Message::Close(_))) | None => break,
+                    Some(Err(err)) => {
+                        tracing::debug!(station_id = %clean_sid, error = %err, "Rozłączono kanał wideo agenta");
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+            _ = ping_ticker.tick() => {
+                if last_rx.elapsed() >= Duration::from_secs(VIDEO_IDLE_TIMEOUT_SECS) {
+                    tracing::warn!(station_id = %clean_sid, "Przekroczono limit bezczynności /ws/agent/video (75s)");
+                    break;
+                }
+                if !matches!(
+                    timeout(Duration::from_secs(10), ws_tx.send(Message::Ping(Vec::new()))).await,
+                    Ok(Ok(()))
+                ) {
+                    break;
+                }
+            }
+        }
+    }
+
+    tracing::debug!(station_id = %clean_sid, conn_id, "Kanał wideo /ws/agent/video rozłączony");
 }

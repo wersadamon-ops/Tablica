@@ -1,18 +1,21 @@
 use anyhow::{Context, Result};
-use bytes::{BufMut, Bytes, BytesMut};
-use serde::{Deserialize, Serialize};
+use bytes::Bytes;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
-use tablica_shared::auth::now_epoch_ms;
-use tablica_shared::model::{
-    default_macros, default_quick_apps, sanitize_single_segment, sanitize_station_id, ChatMessage,
-    ChatSenderRole, ClassroomLayout, ClassroomMode, LessonStepsConfig, MacroPreset, QuickApp,
+use tablica_protocol::auth::now_epoch_ms;
+use tablica_protocol::model::{
+    default_lesson_templates, default_macros, default_quick_apps, sanitize_single_segment,
+    sanitize_station_id, ChatMessage, ChatSenderRole, ClassroomLayout, ClassroomMode,
+    ClassroomPoll, LessonStepsConfig, LessonTemplate, LessonTimerState, MacroPreset, QuickApp,
     ServerConfig, StationSummary,
 };
-use tablica_shared::protocol::{
-    DemoRelayRole, ImageFormat, OutputStream, ServerCommand, StreamMode, UpdateStage,
+use tablica_protocol::protocol::{DemoRelayRole, ImageFormat, ServerCommand, StreamMode};
+pub use tablica_protocol::video_frame::encode_teacher_binary_frame;
+pub use tablica_protocol::ws_events::{
+    CollectedBatch, CollectedFileInfo, FirstAidProgram, KnownStationRecord, LastFrame,
+    TeacherWsEvent,
 };
 use tokio::sync::{broadcast, mpsc, watch, RwLock};
 
@@ -26,27 +29,6 @@ const FOCUS_STREAM_INTERVAL_MS: u64 = 66;
 
 const NONCE_RETENTION_MS: i64 = 300_000;
 
-/// Trwale zapamiętane stanowisko (do wyświetlania offline i Wake-on-LAN).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct KnownStationRecord {
-    pub id: String,
-    pub name: String,
-    pub hostname: String,
-    pub ip: String,
-    pub mac_addr: String,
-}
-
-/// Ostatnia klatka ekranu w formacie JSON/Base64 (wyłącznie dla zgodności schematu `Snapshot`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LastFrame {
-    pub width: u32,
-    pub height: u32,
-    pub format: ImageFormat,
-    pub is_keyframe: bool,
-    pub data_base64: String,
-    pub timestamp_ms: i64,
-}
-
 /// Zbuforowany gotowy pakiet binarny najnowszej klatki stanowiska (zero-copy `Bytes`).
 #[derive(Debug, Clone)]
 pub struct StoredFrame {
@@ -58,59 +40,12 @@ pub struct StoredFrame {
     pub timestamp_ms: i64,
 }
 
-/// Koduje ramkę obrazu wideo do 8-bajtowego nagłówka binarnego WebSocket `/ws/teacher`.
-pub fn encode_teacher_binary_frame(
-    station_id: &str,
-    width: u32,
-    height: u32,
-    format: ImageFormat,
-    is_keyframe: bool,
-    raw_bytes: &[u8],
-) -> Option<Bytes> {
-    let sid_bytes = station_id.as_bytes();
-    let sid_len = u8::try_from(sid_bytes.len()).ok()?;
-    let w = u16::try_from(width.min(u16::MAX as u32)).unwrap_or(u16::MAX);
-    let h = u16::try_from(height.min(u16::MAX as u32)).unwrap_or(u16::MAX);
-    let format_byte: u8 = match format {
-        ImageFormat::Jpeg => 0,
-        ImageFormat::WebP => 1,
-        ImageFormat::TileDelta => 2,
-    };
-    let flags: u8 = if is_keyframe { 1 } else { 0 };
-
-    let mut out = BytesMut::with_capacity(8 + sid_bytes.len() + raw_bytes.len());
-    out.put_u8(0x01);
-    out.put_u8(format_byte);
-    out.put_u16_le(w);
-    out.put_u16_le(h);
-    out.put_u8(flags);
-    out.put_u8(sid_len);
-    out.put_slice(sid_bytes);
-    out.put_slice(raw_bytes);
-    Some(out.freeze())
-}
-
-/// Metadane pojedynczego zebranego pliku uczniowskiego.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CollectedFileInfo {
-    pub file_name: String,
-    pub size_bytes: u64,
-    pub modified_ms: i64,
-    pub download_url: String,
-}
-
-/// Partia zebranych prac w `data/collected_works/<batch>`.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct CollectedBatch {
-    pub batch: String,
-    pub file_count: usize,
-    pub files: Vec<CollectedFileInfo>,
-}
-
 /// Aktywny lub zapamiętany stan połączenia agenta w pamięci serwera.
 #[derive(Debug, Clone)]
 pub struct AgentConn {
     pub conn_id: u64,
+    pub video_token: Option<String>,
+    pub conn_shutdown_tx: Option<watch::Sender<bool>>,
     pub summary: StationSummary,
     pub cmd_tx: Option<mpsc::Sender<ServerCommand>>,
     pub input_tx: Option<mpsc::Sender<ServerCommand>>,
@@ -123,6 +58,14 @@ pub struct AgentConn {
     pub peer_ip: String,
 }
 
+/// Rodzaj sesji WebSocket nauczyciela (klasyczna połączona lub rozdzielona na sterowanie i wideo w v4.0).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TeacherSessionKind {
+    Combined,
+    ControlOnly,
+    VideoOnly,
+}
+
 /// Śledzona w toku aktualizacja OTA dla danego stanowiska.
 #[derive(Debug, Clone)]
 pub struct PendingOta {
@@ -131,90 +74,6 @@ pub struct PendingOta {
     pub expected_sha256: String,
     pub is_legacy_v200: bool,
     pub rescue_dispatched: bool,
-}
-
-/// Zdarzenia wysyłane przez Serwer do otwartych sesji WebSocket Nauczyciela (`/ws/teacher`).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-pub enum TeacherWsEvent {
-    Snapshot {
-        stations: Vec<StationSummary>,
-        layout: ClassroomLayout,
-        macros: Vec<MacroPreset>,
-        quick_apps: Vec<QuickApp>,
-        collected_batches: Vec<CollectedBatch>,
-        watched_station_id: Option<String>,
-        lesson_steps: LessonStepsConfig,
-        voice_active: bool,
-        classroom_mode: ClassroomMode,
-        frames: BTreeMap<String, LastFrame>,
-    },
-    StationUpsert {
-        station: StationSummary,
-    },
-    StationOffline {
-        station_id: String,
-    },
-    ScreenFrame {
-        station_id: String,
-        width: u32,
-        height: u32,
-        format: ImageFormat,
-        is_keyframe: bool,
-        data_base64: String,
-        timestamp_ms: i64,
-    },
-    ShellOutput {
-        station_id: String,
-        request_id: String,
-        stream: OutputStream,
-        chunk: String,
-        finished: bool,
-        exit_code: Option<i32>,
-    },
-    FileTransferStatus {
-        station_id: String,
-        request_id: String,
-        ok: bool,
-        saved_path: String,
-        error: Option<String>,
-    },
-    CollectedFiles {
-        station_id: String,
-        request_id: String,
-        batch_folder: String,
-        saved_files: Vec<String>,
-        error: Option<String>,
-    },
-    UpdateStatus {
-        station_id: String,
-        version: String,
-        stage: UpdateStage,
-        message: String,
-    },
-    LayoutUpdated {
-        layout: ClassroomLayout,
-    },
-    MacrosUpdated {
-        macros: Vec<MacroPreset>,
-    },
-    LessonStepsUpdated {
-        lesson_steps: LessonStepsConfig,
-    },
-    ClassroomModeUpdated {
-        mode: ClassroomMode,
-    },
-    ChatMessage {
-        message: ChatMessage,
-    },
-    ChatHistory {
-        station_id: String,
-        messages: Vec<ChatMessage>,
-    },
-    ModeratorStatusChanged {
-        station_id: String,
-        is_moderator: bool,
-    },
 }
 
 /// Opcjonalne syntetyczne źródło klatki BGRA ekranu nauczyciela (do testów deterministycznych bez GDI).
@@ -247,6 +106,7 @@ pub struct AppState {
     pub frame_tx: broadcast::Sender<Bytes>,
     pub accepting_frames: Arc<AtomicBool>,
     pub active_teachers: usize,
+    pub active_teacher_video: usize,
     pub active_grid_tier: Option<u8>,
     pub watched_station_id: Option<String>,
     pub visible_station_ids: Option<HashSet<String>>,
@@ -260,10 +120,15 @@ pub struct AppState {
     pub demo_session_token: String,
     pub demo_synthetic_source: Option<Arc<SyntheticDemoFrame>>,
     pub lesson_steps: LessonStepsConfig,
+    pub lesson_timer: LessonTimerState,
+    pub timer_cancel_tx: Option<watch::Sender<bool>>,
+    pub active_poll: Option<ClassroomPoll>,
+    pub lesson_templates: Vec<LessonTemplate>,
     pub voice_active: bool,
     pub voice_target_ids: HashSet<String>,
     pub classroom_mode: ClassroomMode,
     pub classroom_lock_message: String,
+    pub first_aid_program: FirstAidProgram,
     next_conn_id: u64,
     next_mod_session_id: u64,
 }
@@ -279,12 +144,13 @@ impl AppState {
         let macros = load_or_init_macros(&paths.macros_file)?;
         let layout = load_or_init_layout(&paths.layout_file)?;
         let lesson_steps = load_or_init_lesson_steps(&paths.lesson_steps_file);
+        let lesson_templates = load_or_init_lesson_templates(&paths.lesson_templates_file);
         let collected_batches = scan_collected_batches(&paths.collected_dir);
         let known_stations = load_known_stations(&paths.known_stations_file);
-        let (teacher_tx, _) = broadcast::channel(256);
-        let (moderator_tx, _) = broadcast::channel(256);
+        let (teacher_tx, _) = broadcast::channel(512);
+        let (moderator_tx, _) = broadcast::channel(512);
         let (moderator_revoke_tx, _) = broadcast::channel(32);
-        let (frame_tx, _) = broadcast::channel(48);
+        let (frame_tx, _) = broadcast::channel(256);
 
         let mut agents = HashMap::new();
         let mut next_conn_id = 1u64;
@@ -300,6 +166,8 @@ impl AppState {
                 sid.clone(),
                 AgentConn {
                     conn_id,
+                    video_token: None,
+                    conn_shutdown_tx: None,
                     summary: StationSummary {
                         id: sid,
                         name: if ks.name.trim().is_empty() {
@@ -331,9 +199,12 @@ impl AppState {
                         file_lock_active: true,
                         steps_done: 0,
                         steps_total: 0,
+                        steps_mask: 0,
                         voice_receiving: false,
                         is_moderator: false,
                         unread_chat_count: 0,
+                        student_name: String::new(),
+                        work_submitted_count: 0,
                         mac_addr: ks.mac_addr,
                         agent_version: String::new(),
                         stream_mode: StreamMode::Off,
@@ -373,6 +244,7 @@ impl AppState {
             frame_tx,
             accepting_frames: Arc::new(AtomicBool::new(false)),
             active_teachers: 0,
+            active_teacher_video: 0,
             active_grid_tier: None,
             watched_station_id: None,
             visible_station_ids: None,
@@ -386,11 +258,15 @@ impl AppState {
             demo_session_token: String::new(),
             demo_synthetic_source: None,
             lesson_steps,
+            lesson_timer: LessonTimerState::default(),
+            timer_cancel_tx: None,
+            active_poll: None,
+            lesson_templates,
             voice_active: false,
             voice_target_ids: HashSet::new(),
             classroom_mode: ClassroomMode::Work,
-            classroom_lock_message: "ODŁÓŻ MYSZKĘ • PODNIEŚ WZROK • POSŁUCHAJ NAUCZYCIELA"
-                .to_string(),
+            classroom_lock_message: "Pauza na chwilę — spójrz na tablicę".to_string(),
+            first_aid_program: FirstAidProgram::All,
             next_conn_id,
             next_mod_session_id: 1,
         })
@@ -419,6 +295,20 @@ impl AppState {
         if let Ok(json) = serde_json::to_string_pretty(&self.lesson_steps) {
             let _ = std::fs::write(&self.paths.lesson_steps_file, json);
         }
+    }
+
+    /// Zapisuje bibliotekę szablonów lekcji (`lesson_templates.json`).
+    pub fn save_lesson_templates(&self) {
+        if let Ok(json) = serde_json::to_string_pretty(&self.lesson_templates) {
+            let _ = std::fs::write(&self.paths.lesson_templates_file, json);
+        }
+    }
+
+    /// Zwraca bieżący stan minutnika lekcyjnego z przeliczonym `remaining_secs`.
+    pub fn current_timer_snapshot(&self) -> LessonTimerState {
+        let mut t = self.lesson_timer.clone();
+        t.remaining_secs = t.remaining_secs_at(now_epoch_ms());
+        t
     }
 
     /// Zwraca liczbę aktualnie podłączonych stanowisk.
@@ -484,6 +374,10 @@ impl AppState {
             lesson_steps: self.lesson_steps.clone(),
             voice_active: self.voice_active,
             classroom_mode: self.classroom_mode,
+            first_aid_program: self.first_aid_program,
+            lesson_timer: self.current_timer_snapshot(),
+            active_poll: self.active_poll.clone(),
+            lesson_templates: self.lesson_templates.clone(),
             frames: BTreeMap::new(),
         }
     }
@@ -518,6 +412,7 @@ impl AppState {
             "active_window": summary.active_window,
             "is_moderator": summary.is_moderator,
             "unread_chat_count": summary.unread_chat_count,
+            "student_name": summary.student_name,
         })
     }
 
@@ -746,7 +641,7 @@ impl AppState {
     pub fn sync_accepting_frames(&self) -> bool {
         let paused_grid = self.watched_station_id.is_none()
             && matches!(&self.visible_station_ids, Some(set) if set.is_empty());
-        let teacher_accepting = self.active_teachers > 0 && !paused_grid;
+        let teacher_accepting = self.active_teacher_video > 0 && !paused_grid;
         let accepting = teacher_accepting || !self.moderator_watches.is_empty();
         self.accepting_frames.store(accepting, Ordering::SeqCst);
         accepting
@@ -782,7 +677,7 @@ impl AppState {
         if self.is_watched_by_moderator(station_id) {
             return stream_focus_command();
         }
-        if self.active_teachers == 0 {
+        if self.active_teacher_video == 0 {
             return stream_off_command();
         }
         if let Some(watched) = self.watched_station_id.as_deref() {
@@ -799,7 +694,7 @@ impl AppState {
 
     /// Rejestruje otwarcie połączenia `/ws/teacher`. Przy `0 -> 1` przygotowuje adaptacyjne komendy `Grid` dla agentów.
     pub fn enter_teacher_session(&mut self) -> Vec<(mpsc::Sender<ServerCommand>, ServerCommand)> {
-        self.enter_teacher_session_with_preview(false)
+        self.enter_teacher_session_kind(TeacherSessionKind::Combined, false)
     }
 
     /// Rejestruje otwarcie połączenia `/ws/teacher` z opcjonalnym startem w trybie wstrzymanego podglądu (`?preview=off`).
@@ -807,46 +702,102 @@ impl AppState {
         &mut self,
         start_paused: bool,
     ) -> Vec<(mpsc::Sender<ServerCommand>, ServerCommand)> {
-        let was_zero = self.active_teachers == 0;
-        self.active_teachers = self.active_teachers.saturating_add(1);
-        if !was_zero {
-            if !start_paused {
-                if let Some(set) = &self.visible_station_ids {
-                    if set.is_empty() {
-                        self.visible_station_ids = None;
-                    }
-                }
+        self.enter_teacher_session_kind(TeacherSessionKind::Combined, start_paused)
+    }
+
+    /// Rejestruje otwarcie sesji WebSocket nauczyciela (`Combined`, `ControlOnly` lub `VideoOnly`).
+    pub fn enter_teacher_session_kind(
+        &mut self,
+        kind: TeacherSessionKind,
+        start_paused: bool,
+    ) -> Vec<(mpsc::Sender<ServerCommand>, ServerCommand)> {
+        let counts_control = matches!(
+            kind,
+            TeacherSessionKind::Combined | TeacherSessionKind::ControlOnly
+        );
+        let counts_video = matches!(
+            kind,
+            TeacherSessionKind::Combined | TeacherSessionKind::VideoOnly
+        );
+
+        if counts_control {
+            self.active_teachers = self.active_teachers.saturating_add(1);
+        }
+        if !counts_video {
+            if start_paused && self.active_teacher_video == 0 {
+                self.visible_station_ids = Some(HashSet::new());
+                self.active_grid_tier = None;
             }
             self.sync_accepting_frames();
             return Vec::new();
         }
 
-        if start_paused {
+        let was_video_zero = self.active_teacher_video == 0;
+        self.active_teacher_video = self.active_teacher_video.saturating_add(1);
+        if !was_video_zero {
+            let unpaused_from_empty = if !start_paused {
+                if let Some(set) = &self.visible_station_ids {
+                    if set.is_empty() {
+                        self.visible_station_ids = None;
+                        true
+                    } else {
+                        false
+                    }
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
+            if !unpaused_from_empty {
+                self.sync_accepting_frames();
+                return Vec::new();
+            }
+        }
+
+        if was_video_zero && start_paused {
             self.visible_station_ids = Some(HashSet::new());
             self.active_grid_tier = None;
             self.sync_accepting_frames();
             return Vec::new();
         }
 
+        if !start_paused && matches!(&self.visible_station_ids, Some(set) if set.is_empty()) {
+            self.visible_station_ids = None;
+        }
+
         let online_count = self.effective_grid_count();
-        self.active_grid_tier = Some(grid_tier_for_count(online_count));
-        let cmd = grid_stream_command_for_count(online_count);
+        self.active_grid_tier = if self.watched_station_id.is_none() {
+            Some(grid_tier_for_count(online_count))
+        } else {
+            None
+        };
+        let grid_cmd = grid_stream_command_for_count(online_count);
+        let focus_cmd = stream_focus_command();
         let visible_snapshot = self.visible_station_ids.clone();
+        let watched = self.watched_station_id.clone();
         let mod_watched: HashSet<String> = self.moderator_watches.values().cloned().collect();
         let mut outgoing = Vec::new();
         for (id, conn) in &mut self.agents {
-            let is_vis = match &visible_snapshot {
-                None => true,
-                Some(set) => set.contains(id.as_str()),
+            if !conn.summary.online || conn.summary.demo_mode || mod_watched.contains(id.as_str()) {
+                continue;
+            }
+            let Some(tx) = &conn.cmd_tx else {
+                continue;
             };
-            if conn.summary.online
-                && !conn.summary.demo_mode
-                && is_vis
-                && !mod_watched.contains(id.as_str())
-            {
-                if let Some(tx) = &conn.cmd_tx {
+            if let Some(ref watched_id) = watched {
+                if watched_id == id {
+                    conn.summary.stream_mode = StreamMode::Focus;
+                    outgoing.push((tx.clone(), focus_cmd.clone()));
+                }
+            } else {
+                let is_vis = match &visible_snapshot {
+                    None => true,
+                    Some(set) => set.contains(id.as_str()),
+                };
+                if is_vis {
                     conn.summary.stream_mode = StreamMode::Grid;
-                    outgoing.push((tx.clone(), cmd.clone()));
+                    outgoing.push((tx.clone(), grid_cmd.clone()));
                 }
             }
         }
@@ -856,35 +807,76 @@ impl AppState {
 
     /// Rejestruje zamknięcie połączenia `/ws/teacher`. Przy `1 -> 0` przygotowuje komendy `Off` dla agentów (z zachowaniem Focus dla moderatorów).
     pub fn leave_teacher_session(&mut self) -> Vec<(mpsc::Sender<ServerCommand>, ServerCommand)> {
-        self.active_teachers = self.active_teachers.saturating_sub(1);
-        if self.active_teachers > 0 {
-            self.sync_accepting_frames();
+        self.leave_teacher_session_kind(TeacherSessionKind::Combined)
+    }
+
+    /// Rejestruje zamknięcie sesji WebSocket nauczyciela niezależnie od kolejności rozłączania `/ws/teacher` i `/ws/teacher/video`.
+    pub fn leave_teacher_session_kind(
+        &mut self,
+        kind: TeacherSessionKind,
+    ) -> Vec<(mpsc::Sender<ServerCommand>, ServerCommand)> {
+        let counts_control = matches!(
+            kind,
+            TeacherSessionKind::Combined | TeacherSessionKind::ControlOnly
+        );
+        let counts_video = matches!(
+            kind,
+            TeacherSessionKind::Combined | TeacherSessionKind::VideoOnly
+        );
+
+        if counts_control {
+            self.active_teachers = self.active_teachers.saturating_sub(1);
+        }
+        if counts_video {
+            self.active_teacher_video = self.active_teacher_video.saturating_sub(1);
+        }
+
+        let stop_voice = counts_control && self.active_teachers == 0;
+        let stop_video = counts_video && self.active_teacher_video == 0;
+
+        if self.active_teachers == 0 && self.active_teacher_video == 0 {
+            self.watched_station_id = None;
+            self.active_grid_tier = None;
+            self.visible_station_ids = None;
+        } else if stop_video {
+            self.active_grid_tier = None;
+            if self.active_teachers == 0 {
+                self.watched_station_id = None;
+                self.visible_station_ids = None;
+            }
+        }
+
+        if stop_voice {
+            self.voice_active = false;
+            self.voice_target_ids.clear();
+        }
+
+        self.sync_accepting_frames();
+        if !stop_voice && !stop_video {
             return Vec::new();
         }
 
-        self.watched_station_id = None;
-        self.active_grid_tier = None;
-        self.visible_station_ids = None;
-        self.voice_active = false;
-        self.voice_target_ids.clear();
-        self.sync_accepting_frames();
         let cmd = stream_off_command();
         let focus_cmd = stream_focus_command();
         let mod_watched: HashSet<String> = self.moderator_watches.values().cloned().collect();
         let mut outgoing = Vec::new();
         for (id, conn) in &mut self.agents {
             let was_voice = conn.summary.voice_receiving;
-            conn.summary.voice_receiving = false;
+            if stop_voice {
+                conn.summary.voice_receiving = false;
+            }
             if conn.summary.online {
                 if let Some(tx) = &conn.cmd_tx {
-                    if mod_watched.contains(id.as_str()) && !conn.summary.demo_mode {
-                        conn.summary.stream_mode = StreamMode::Focus;
-                        outgoing.push((tx.clone(), focus_cmd.clone()));
-                    } else {
-                        conn.summary.stream_mode = StreamMode::Off;
-                        outgoing.push((tx.clone(), cmd.clone()));
+                    if stop_video {
+                        if mod_watched.contains(id.as_str()) && !conn.summary.demo_mode {
+                            conn.summary.stream_mode = StreamMode::Focus;
+                            outgoing.push((tx.clone(), focus_cmd.clone()));
+                        } else {
+                            conn.summary.stream_mode = StreamMode::Off;
+                            outgoing.push((tx.clone(), cmd.clone()));
+                        }
                     }
-                    if was_voice {
+                    if stop_voice && was_voice {
                         outgoing
                             .push((tx.clone(), ServerCommand::SetVoiceActive { active: false }));
                     }
@@ -907,11 +899,12 @@ impl AppState {
 
         self.watched_station_id = target;
         let grid_count = self.effective_grid_count();
-        self.active_grid_tier = if self.active_teachers > 0 && self.watched_station_id.is_none() {
-            Some(grid_tier_for_count(grid_count))
-        } else {
-            None
-        };
+        self.active_grid_tier =
+            if self.active_teacher_video > 0 && self.watched_station_id.is_none() {
+                Some(grid_tier_for_count(grid_count))
+            } else {
+                None
+            };
 
         let grid_cmd = grid_stream_command_for_count(grid_count);
         let focus_cmd = stream_focus_command();
@@ -935,7 +928,7 @@ impl AppState {
                 (StreamMode::Off, off_cmd.clone())
             } else if mod_watched.contains(id.as_str()) {
                 (StreamMode::Focus, focus_cmd.clone())
-            } else if self.active_teachers == 0 {
+            } else if self.active_teacher_video == 0 {
                 (StreamMode::Off, off_cmd.clone())
             } else if let Some(watched) = self.watched_station_id.as_deref() {
                 if watched == id.as_str() {
@@ -980,7 +973,7 @@ impl AppState {
         };
 
         self.visible_station_ids = next_visible;
-        if self.active_teachers == 0 || self.watched_station_id.is_some() {
+        if self.active_teacher_video == 0 || self.watched_station_id.is_some() {
             self.sync_accepting_frames();
             return Vec::new();
         }
@@ -1026,7 +1019,7 @@ impl AppState {
         &mut self,
         exclude_station_id: Option<&str>,
     ) -> Vec<(mpsc::Sender<ServerCommand>, ServerCommand)> {
-        if self.active_teachers == 0 || self.watched_station_id.is_some() {
+        if self.active_teacher_video == 0 || self.watched_station_id.is_some() {
             return Vec::new();
         }
         let online_count = self.effective_grid_count();
@@ -1356,10 +1349,31 @@ fn load_or_init_lesson_steps(path: &Path) -> LessonStepsConfig {
     }
 }
 
+fn load_or_init_lesson_templates(path: &Path) -> Vec<LessonTemplate> {
+    if !path.is_file() {
+        let defaults = default_lesson_templates();
+        if let Ok(json) = serde_json::to_string_pretty(&defaults) {
+            let _ = std::fs::write(path, json);
+        }
+        return defaults;
+    }
+    match std::fs::read_to_string(path) {
+        Ok(raw) => match serde_json::from_str::<Vec<LessonTemplate>>(&raw) {
+            Ok(list) => list
+                .into_iter()
+                .map(|t| t.sanitized())
+                .filter(|t| !t.id.is_empty() && !t.steps.is_empty())
+                .collect(),
+            Err(_) => default_lesson_templates(),
+        },
+        Err(_) => default_lesson_templates(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tablica_shared::model::DeskSlot;
+    use tablica_protocol::model::DeskSlot;
 
     fn make_test_conn(id: &str, conn_id: u64) -> (AgentConn, mpsc::Receiver<ServerCommand>) {
         let (tx, rx) = mpsc::channel(8);
@@ -1367,6 +1381,8 @@ mod tests {
         (
             AgentConn {
                 conn_id,
+                video_token: None,
+                conn_shutdown_tx: None,
                 summary: StationSummary {
                     id: id.to_string(),
                     name: id.to_string(),
@@ -1394,9 +1410,12 @@ mod tests {
                     file_lock_active: true,
                     steps_done: 0,
                     steps_total: 0,
+                    steps_mask: 0,
                     voice_receiving: false,
                     is_moderator: false,
                     unread_chat_count: 0,
+                    student_name: String::new(),
+                    work_submitted_count: 0,
                     mac_addr: String::new(),
                     agent_version: "2.5.0".to_string(),
                     stream_mode: StreamMode::Off,
@@ -1774,6 +1793,100 @@ mod tests {
 
         let _ = state.leave_teacher_session();
         assert!(!state.accepting_frames.load(Ordering::SeqCst));
+
+        let _ = std::fs::remove_dir_all(&temp_root);
+    }
+
+    #[test]
+    fn dual_channel_teacher_control_and_video_order_independent_shutdown() {
+        let temp_root =
+            std::env::temp_dir().join(format!("tablica_dual_ch_{}", uuid::Uuid::new_v4()));
+        let paths = ServerPaths::from_base_dir(&temp_root);
+        paths.ensure_dirs().expect("dirs");
+        let mut state = AppState::new(
+            ServerConfig::default(),
+            paths,
+            "00".repeat(32),
+            "NAUCZYCIEL".to_string(),
+        )
+        .expect("state");
+
+        for id in ["pc_01", "pc_02"] {
+            let cid = state.allocate_conn_id();
+            let (conn, _rx) = make_test_conn(id, cid);
+            state.agents.insert(id.to_string(), conn);
+        }
+
+        // Scenariusz A: ControlOnly otwiera się pierwszy -> brak Grid do czasu podłączenia VideoOnly
+        let c1 = state.enter_teacher_session_kind(TeacherSessionKind::ControlOnly, false);
+        assert!(c1.is_empty());
+        assert_eq!(state.active_teachers, 1);
+        assert_eq!(state.active_teacher_video, 0);
+        assert!(!state.accepting_frames.load(Ordering::SeqCst));
+
+        // WatchStation wysłane przed VideoOnly zostaje zapamiętane i zastosowane po podpięciu VideoOnly
+        let w1 = state.watch_station(Some("pc_01".to_string()));
+        assert!(w1.iter().all(|(_, cmd)| matches!(
+            cmd,
+            ServerCommand::SetScreenStream {
+                mode: StreamMode::Off,
+                ..
+            }
+        )));
+
+        let v1 = state.enter_teacher_session_kind(TeacherSessionKind::VideoOnly, false);
+        assert_eq!(v1.len(), 1);
+        assert!(matches!(
+            v1[0].1,
+            ServerCommand::SetScreenStream {
+                mode: StreamMode::Focus,
+                ..
+            }
+        ));
+        assert!(state.accepting_frames.load(Ordering::SeqCst));
+
+        // Zamknięcie ControlOnly najpierw nie wyłącza jeszcze wideo, ale wyłącza głos
+        state.voice_active = true;
+        state
+            .agents
+            .get_mut("pc_01")
+            .expect("pc_01")
+            .summary
+            .voice_receiving = true;
+        let lc1 = state.leave_teacher_session_kind(TeacherSessionKind::ControlOnly);
+        assert!(!state.voice_active);
+        assert!(lc1
+            .iter()
+            .any(|(_, c)| matches!(c, ServerCommand::SetVoiceActive { active: false })));
+        assert!(state.accepting_frames.load(Ordering::SeqCst));
+
+        // Zamknięcie VideoOnly wyłącza strumień agentów i czyści stan Watch
+        let lv1 = state.leave_teacher_session_kind(TeacherSessionKind::VideoOnly);
+        assert_eq!(lv1.len(), 2);
+        assert!(lv1.iter().all(|(_, c)| matches!(
+            c,
+            ServerCommand::SetScreenStream {
+                mode: StreamMode::Off,
+                ..
+            }
+        )));
+        assert!(!state.accepting_frames.load(Ordering::SeqCst));
+        assert!(state.watched_station_id.is_none());
+
+        // Scenariusz B: VideoOnly zamyka się przed ControlOnly -> strumień gaśnie natychmiast
+        assert!(state
+            .enter_teacher_session_kind(TeacherSessionKind::ControlOnly, false)
+            .is_empty());
+        let v2 = state.enter_teacher_session_kind(TeacherSessionKind::VideoOnly, false);
+        assert_eq!(v2.len(), 2);
+        assert!(state.accepting_frames.load(Ordering::SeqCst));
+
+        let lv2 = state.leave_teacher_session_kind(TeacherSessionKind::VideoOnly);
+        assert_eq!(lv2.len(), 2);
+        assert!(!state.accepting_frames.load(Ordering::SeqCst));
+        assert!(state
+            .leave_teacher_session_kind(TeacherSessionKind::ControlOnly)
+            .is_empty());
 
         let _ = std::fs::remove_dir_all(&temp_root);
     }

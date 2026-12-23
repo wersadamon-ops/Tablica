@@ -18,24 +18,24 @@ use std::collections::{HashMap, HashSet};
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::PathBuf;
 use std::sync::Arc;
-use tablica_shared::auth::{
+use tablica_protocol::auth::{
     generate_random_hex, issue_session_token, now_epoch_ms, now_epoch_secs, verify_agent_hmac,
     verify_secret, verify_session_token,
 };
-use tablica_shared::crypto::{constant_time_eq, sha256_hex};
-use tablica_shared::demo_relay::plan_demo_relay_tree;
-use tablica_shared::embedded_config::append_embedded_config;
-use tablica_shared::model::{
-    build_collected_rel_path, default_macros, normalize_station_name, sanitize_file_name,
-    sanitize_single_segment, sanitize_station_id, AgentConfig, ClassroomLayout, ClassroomMode,
-    LessonStepsConfig, MacroPreset, StationSummary,
+use tablica_protocol::crypto::{constant_time_eq, sha256_hex};
+use tablica_protocol::demo_relay::plan_demo_relay_tree;
+use tablica_protocol::embedded_config::append_embedded_config;
+use tablica_protocol::model::{
+    default_macros, normalize_station_name, sanitize_file_name, sanitize_single_segment,
+    sanitize_station_id, AgentConfig, ClassroomLayout, ClassroomMode, LessonStepsConfig,
+    MacroPreset, StationSummary,
 };
-use tablica_shared::protocol::{
+use tablica_protocol::protocol::{
     decode_msgpack, encode_msgpack, AgentMessage, DemoRelayRole, ExecContext, FileDestination,
     ImageFormat, InputEvent, PowerKind, ServerCommand, ShellKind, StreamMode, UpdateStage,
 };
-use tablica_shared::voice_codec::{parse_voice_ws_packet, VOICE_PACKET_MAGIC};
-use tablica_shared::{
+use tablica_protocol::voice_codec::{parse_voice_ws_packet, VOICE_PACKET_MAGIC};
+use tablica_protocol::{
     DEFAULT_DEMO_RELAY_PORT, MAX_SEND_FILE_BYTES, MAX_UPLOAD_BYTES, MAX_WS_FRAME_BYTES,
 };
 use tokio::sync::{broadcast, mpsc, watch, RwLock};
@@ -53,8 +53,10 @@ use crate::state::{
 
 mod assets;
 mod auth;
+mod classroom_tools;
 mod demo;
 mod files;
+mod first_aid;
 mod moderator;
 mod ota;
 mod policies;
@@ -67,8 +69,16 @@ use auth::{
     auth_login, auth_logout, auth_me, get_pairing, get_pairing_download_agent, get_state,
     require_teacher_middleware,
 };
+use classroom_tools::{
+    delete_lesson_template, get_lesson_templates, post_checkin_request, post_checkin_set,
+    post_lesson_template, post_poll_start, post_poll_stop, post_timer,
+};
 use demo::post_demo;
-use files::{get_collected_file, post_files_collect, post_files_send};
+use files::{get_collected_batch_zip, get_collected_file, post_files_collect, post_files_send};
+use first_aid::{
+    get_first_aid_download_assistant, get_first_aid_state, post_first_aid_help,
+    post_first_aid_program,
+};
 use moderator::{
     get_chat_history, get_moderator_chat_history, get_moderator_me, get_moderator_state,
     post_chat_mark_read, post_moderator_arrow, post_moderator_auth, post_moderator_chat_read,
@@ -86,8 +96,8 @@ use stations::{
     delete_macro, get_macros, post_hand, post_launch, post_layout, post_macro, post_message,
     post_power, post_shell_run, post_wol,
 };
-use ws_agent::ws_agent_upgrade;
-use ws_teacher::ws_teacher_upgrade;
+use ws_agent::{ws_agent_upgrade, ws_agent_video_upgrade};
+use ws_teacher::{ws_teacher_upgrade, ws_teacher_video_upgrade};
 
 const SESSION_COOKIE_NAME: &str = "tablica_session";
 const SESSION_TTL_SECS: i64 = 43_200;
@@ -144,7 +154,18 @@ pub fn build_router(state: SharedState) -> Router {
             post(post_files_send).layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES)),
         )
         .route("/api/files/collect", post(post_files_collect))
+        .route("/api/collected/:batch/zip", get(get_collected_batch_zip))
         .route("/api/collected/:batch/:file", get(get_collected_file))
+        .route("/api/timer", post(post_timer))
+        .route("/api/poll/start", post(post_poll_start))
+        .route("/api/poll/stop", post(post_poll_stop))
+        .route(
+            "/api/lesson-templates",
+            get(get_lesson_templates).post(post_lesson_template),
+        )
+        .route("/api/lesson-templates/:id", delete(delete_lesson_template))
+        .route("/api/checkin/request", post(post_checkin_request))
+        .route("/api/checkin/set", post(post_checkin_set))
         .route("/api/ota/trigger", post(post_ota_trigger))
         .route("/api/moderator", post(post_set_moderator))
         .route("/api/chat/:station_id", get(get_chat_history))
@@ -152,7 +173,13 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/chat/read", post(post_chat_mark_read))
         .route("/api/pointer/arrow", post(post_teacher_arrow))
         .route("/api/pointer/clear", post(post_teacher_clear_arrows))
+        .route("/api/first-aid/program", post(post_first_aid_program))
+        .route(
+            "/api/first-aid/download-assistant",
+            get(get_first_aid_download_assistant),
+        )
         .route("/ws/teacher", get(ws_teacher_upgrade))
+        .route("/ws/teacher/video", get(ws_teacher_video_upgrade))
         .route_layer(axum::middleware::from_fn_with_state(
             state.clone(),
             require_teacher_middleware,
@@ -186,7 +213,10 @@ pub fn build_router(state: SharedState) -> Router {
         .route("/api/moderator/auth", post(post_moderator_auth))
         .route("/api/moderator/logout", post(post_moderator_logout))
         .route("/api/ota/download/:component", get(get_ota_download))
+        .route("/api/first-aid/state", get(get_first_aid_state))
+        .route("/api/first-aid/help", post(post_first_aid_help))
         .route("/ws/agent", get(ws_agent_upgrade))
+        .route("/ws/agent/video", get(ws_agent_video_upgrade))
         .merge(protected)
         .merge(moderator_protected)
         .fallback(static_handler)
@@ -234,6 +264,10 @@ pub(super) fn supports_v31_moderator_features(version: &str) -> bool {
     parse_version_major_minor(version) >= (3, 1)
 }
 
+pub(super) fn supports_v41_features(version: &str) -> bool {
+    parse_version_major_minor(version) >= (4, 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::policies::{build_exam_mode_system_script, build_legacy_file_lock_script};
@@ -250,7 +284,8 @@ mod tests {
         assert!(script.is_ascii());
         assert!(script.contains(&sha));
         assert!(script.contains("TablicaLabAgent"));
-        assert!(script.contains("Start-Process -FilePath 'powershell.exe'"));
+        assert!(script.contains("schtasks.exe"));
+        assert!(script.contains("ota-swap.cmd"));
 
         // Weryfikacja składni PowerShell AST + brak błędów w skrypcie ratunkowym i wewnętrznym swapie
         let b64_check = {
@@ -282,7 +317,7 @@ mod tests {
 
     #[test]
     fn validates_theme_and_personalization_macro_scripts_ast() {
-        let macros = tablica_shared::model::default_macros();
+        let macros = tablica_protocol::model::default_macros();
         for id in ["enforce_light_navy_theme", "unlock_personalization"] {
             let macro_def = macros.iter().find(|m| m.id == id).expect("macro exists");
             let wrapped = format!(

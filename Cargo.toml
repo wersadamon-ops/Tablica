@@ -1,14 +1,13 @@
 [workspace]
 resolver = "2"
 members = [
-    "crates/shared",
+    "crates/protocol",
+    "crates/agent",
     "crates/server",
-    "crates/agent-service",
-    "crates/agent-helper",
 ]
 
 [workspace.package]
-version = "3.1.2"
+version = "4.1.0"
 edition = "2021"
 authors = ["Tablica Lab RMM"]
 license = "MIT"
@@ -49,6 +48,7 @@ tokio-tungstenite = { version = "0.24", features = ["rustls-tls-webpki-roots"] }
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "stream"] }
 windows-service = "0.7"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
+fast_image_resize = "5"
 sysinfo = "0.33"
 
 [workspace.dependencies.windows]
@@ -72,6 +72,7 @@ features = [
     "Win32_Media_Audio_Endpoints",
     "Win32_UI_WindowsAndMessaging",
     "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Accessibility",
     "Win32_UI_Shell",
     "Win32_UI_Shell_Common",
     "Win32_Graphics_Gdi",

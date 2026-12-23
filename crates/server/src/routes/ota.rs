@@ -59,19 +59,47 @@ pub fn build_legacy_v200_ota_rescue_script(expected_sha256: &str) -> Option<Stri
         return None;
     }
 
-    let swap_body = concat!(
-        "'$ProgressPreference = \"SilentlyContinue\"', ",
-        "'$logDir = \"C:\\ProgramData\\TablicaLabAgent\\logs\"', ",
-        "'$logFile = Join-Path $logDir \"ota-swap.log\"', ",
-        "'function Write-OtaLog([string]$msg) { try { if (-not (Test-Path -LiteralPath $logDir)) { New-Item -Path $logDir -ItemType Directory -Force | Out-Null }; $ts = (Get-Date).ToString(\"yyyy-MM-dd HH:mm:ss\"); Add-Content -LiteralPath $logFile -Value \"[$ts] $msg\" -Encoding UTF8 -ErrorAction SilentlyContinue } catch {} }', ",
-        "'Write-OtaLog \"Start OTA rescue swap for TablicaLabAgent\"', ",
-        "'Start-Sleep -Seconds 1', ",
-        "'try { Stop-Service -Name \"TablicaLabAgent\" -Force -ErrorAction SilentlyContinue } catch { Write-OtaLog (\"Stop-Service err: \" + $_.Exception.Message) }', ",
-        "'for ($w = 0; $w -lt 24; $w++) { $svc = Get-Service -Name \"TablicaLabAgent\" -ErrorAction SilentlyContinue; if ($null -eq $svc -or $svc.Status -eq \"Stopped\") { break }; Start-Sleep -Milliseconds 500 }', ",
-        "'Get-Process -Name \"TablicaUczen\",\"tablica-agent-helper\",\"tablica-agent-service\",\"StudentAgent\" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue', ",
-        "'Start-Sleep -Milliseconds 600', ",
-        "'$swapped = $false; for ($i = 0; $i -lt 20; $i++) { try { if (-not (Test-Path -LiteralPath $staged)) { throw \"Missing $staged\" }; if (Test-Path -LiteralPath $bak) { Remove-Item -LiteralPath $bak -Force -ErrorAction Stop }; if (Test-Path -LiteralPath $target) { Move-Item -LiteralPath $target -Destination $bak -Force -ErrorAction Stop }; try { Move-Item -LiteralPath $staged -Destination $target -Force -ErrorAction Stop } catch { if ((Test-Path -LiteralPath $bak) -and (-not (Test-Path -LiteralPath $target))) { try { Move-Item -LiteralPath $bak -Destination $target -Force -ErrorAction Stop; Write-OtaLog \"Rolled back $bak -> $target\" } catch {} }; throw }; $swapped = $true; Write-OtaLog (\"Rescue swapped -> $target (attempt \" + ($i + 1) + \")\"); break } catch { Write-OtaLog (\"Rescue attempt \" + ($i + 1) + \" failed: \" + $_.Exception.Message); Get-Process -Name \"TablicaUczen\",\"tablica-agent-helper\",\"tablica-agent-service\",\"StudentAgent\" -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep -Milliseconds 500 } }', ",
-        "'try { Start-Service -Name \"TablicaLabAgent\" -ErrorAction Stop; Write-OtaLog \"Started service TablicaLabAgent after rescue\" } catch { Write-OtaLog (\"Start-Service error: \" + $_.Exception.Message); & sc.exe start \"TablicaLabAgent\" | Out-Null }'"
+    let cmd_script_lines = concat!(
+        "'@echo off', ",
+        "'setlocal enableextensions enabledelayedexpansion', ",
+        "'set \"LOGDIR=C:\\ProgramData\\TablicaLabAgent\\logs\"', ",
+        "'set \"LOGFILE=%LOGDIR%\\ota-swap.log\"', ",
+        "'if not exist \"%LOGDIR%\" mkdir \"%LOGDIR%\" >nul 2>&1', ",
+        "'echo [%date% %time%] Start OTA rescue cmd swap for TablicaLabAgent>>\"%LOGFILE%\"', ",
+        "'ping -n 3 127.0.0.1 >nul', ",
+        "'sc.exe stop \"TablicaLabAgent\" >>\"%LOGFILE%\" 2>&1', ",
+        "'for /l %%W in (1,1,30) do (', ",
+        "'  sc.exe query \"TablicaLabAgent\" | find /i \"RUNNING\" >nul', ",
+        "'  if errorlevel 1 goto :stopped', ",
+        "'  ping -n 2 127.0.0.1 >nul', ",
+        "')', ",
+        "':stopped', ",
+        "'taskkill /F /IM TablicaUczen.exe /T >nul 2>&1', ",
+        "'ping -n 2 127.0.0.1 >nul', ",
+        "'set \"SWAPPED=0\"', ",
+        "'for /l %%I in (1,1,20) do (', ",
+        "'  if \"!SWAPPED!\"==\"0\" (', ",
+        "'    if exist \"%STAGED%\" (', ",
+        "'      if exist \"%BAK%\" del /F /Q \"%BAK%\" >nul 2>&1', ",
+        "'      if exist \"%TARGET%\" move /Y \"%TARGET%\" \"%BAK%\" >nul 2>&1', ",
+        "'      move /Y \"%STAGED%\" \"%TARGET%\" >nul 2>&1', ",
+        "'      if not errorlevel 1 (', ",
+        "'        set \"SWAPPED=1\"', ",
+        "'        echo [%date% %time%] Rescue swapped %STAGED% -^> %TARGET% attempt %%I>>\"%LOGFILE%\"', ",
+        "'        goto :done_swap', ",
+        "'      ) else (', ",
+        "'        if exist \"%BAK%\" if not exist \"%TARGET%\" move /Y \"%BAK%\" \"%TARGET%\" >nul 2>&1', ",
+        "'        echo [%date% %time%] Rescue retry %%I failed>>\"%LOGFILE%\"', ",
+        "'        taskkill /F /IM TablicaUczen.exe /T >nul 2>&1', ",
+        "'        ping -n 2 127.0.0.1 >nul', ",
+        "'      )', ",
+        "'    )', ",
+        "'  )', ",
+        "')', ",
+        "':done_swap', ",
+        "'sc.exe start \"TablicaLabAgent\" >>\"%LOGFILE%\" 2>&1', ",
+        "'schtasks.exe /Delete /F /TN \"TablicaOtaSwapOnce\" >nul 2>&1', ",
+        "'exit /b 0'"
     );
 
     let script = format!(
@@ -82,11 +110,14 @@ $s = \"$t.new.exe\"; \
 if (-not (Test-Path -LiteralPath $s)) {{ Write-Error \"Missing staged file: $s\"; exit 2 }}; \
 $actualHash = (Get-FileHash -LiteralPath $s -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant(); \
 if ($actualHash -ne '{sha_clean}') {{ Write-Error \"SHA-256 mismatch: $actualHash\"; exit 3 }}; \
-$qs = $s.Replace(\"'\", \"''\"); $qt = $t.Replace(\"'\", \"''\"); $qbak = ($t + '.bak').Replace(\"'\", \"''\"); \
-$swapLines = @(\"`$staged = '$qs'; `$target = '$qt'; `$bak = '$qbak'\", {swap_body}); \
-$swapScript = $swapLines -join \"`n\"; \
-$b64 = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($swapScript)); \
-Start-Process -FilePath 'powershell.exe' -ArgumentList @('-NoProfile','-NonInteractive','-OutputFormat','Text','-ExecutionPolicy','Bypass','-WindowStyle','Hidden','-EncodedCommand',$b64) -WindowStyle Hidden; \
+$cmdDir = 'C:\\ProgramData\\TablicaLabAgent'; \
+if (-not (Test-Path -LiteralPath $cmdDir)) {{ New-Item -Path $cmdDir -ItemType Directory -Force | Out-Null }}; \
+$cmdPath = Join-Path $cmdDir 'ota-swap.cmd'; \
+$header = @(\"set `\"STAGED=$s`\"\", \"set `\"TARGET=$t`\"\", \"set `\"BAK=$t.bak`\"\"); \
+$body = @({cmd_script_lines}); \
+($header + $body) -join \"`r`n\" | Set-Content -LiteralPath $cmdPath -Encoding ASCII -Force; \
+& schtasks.exe /Create /F /TN 'TablicaOtaSwapOnce' /SC ONCE /ST 23:59 /RU SYSTEM /RL HIGHEST /TR \"cmd.exe /c `\"$cmdPath`\"\" | Out-Null; \
+if ($LASTEXITCODE -eq 0) {{ & schtasks.exe /Run /TN 'TablicaOtaSwapOnce' | Out-Null }} else {{ Start-Process -FilePath 'cmd.exe' -ArgumentList @('/c', $cmdPath) -WindowStyle Hidden }}; \
 Write-Output 'OTA_RESCUE_SPAWNED'"
     );
     Some(script)

@@ -4,9 +4,9 @@ use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
-use tablica_shared::embedded_config::append_embedded_config;
-use tablica_shared::model::AgentConfig;
-use tablica_shared::win_installer::{
+use tablica_protocol::embedded_config::append_embedded_config;
+use tablica_protocol::model::AgentConfig;
+use tablica_protocol::win_installer::{
     copy_file_resilient, InstallerProgressWindow, SingleInstanceGuard,
 };
 use tracing::{info, warn};
@@ -772,8 +772,8 @@ pub fn run_teacher_uninstall(keep_data: bool, silent: bool) -> Result<()> {
         remove_teacher_firewall_rules_best_effort(loaded.config.tls_port, loaded.config.udp_port);
     } else {
         remove_teacher_firewall_rules_best_effort(
-            tablica_shared::DEFAULT_TLS_PORT,
-            tablica_shared::DEFAULT_UDP_PORT,
+            tablica_protocol::DEFAULT_TLS_PORT,
+            tablica_protocol::DEFAULT_UDP_PORT,
         );
     }
 

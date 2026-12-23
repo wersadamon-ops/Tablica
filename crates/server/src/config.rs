@@ -1,11 +1,15 @@
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
-use tablica_shared::auth::{generate_random_hex, hash_secret};
-use tablica_shared::model::ServerConfig;
+use tablica_protocol::auth::{generate_random_hex, hash_secret};
+use tablica_protocol::model::ServerConfig;
 
 /// Wbudowana binarka agenta ucznia (`TablicaUczen.exe`), jeśli została dostarczona w czasie kompilacji.
 pub const EMBEDDED_AGENT_BYTES: &[u8] =
     include_bytes!(concat!(env!("OUT_DIR"), "/embedded_agent.bin"));
+
+/// Wbudowana binarka Asystenta Ucznia (`AsystentUcznia.exe`) dla modułu Wizualne Pogotowie.
+pub const EMBEDDED_ASSISTANT_BYTES: &[u8] =
+    include_bytes!(concat!(env!("OUT_DIR"), "/embedded_assistant.bin"));
 
 /// Ścieżki katalogów i plików roboczych serwera Tablica RMM.
 #[derive(Debug, Clone)]
@@ -17,6 +21,7 @@ pub struct ServerPaths {
     pub layout_file: PathBuf,
     pub known_stations_file: PathBuf,
     pub lesson_steps_file: PathBuf,
+    pub lesson_templates_file: PathBuf,
     pub certs_dir: PathBuf,
     pub cert_file: PathBuf,
     pub key_file: PathBuf,
@@ -50,6 +55,7 @@ impl ServerPaths {
             layout_file: data_dir.join("layout.json"),
             known_stations_file: data_dir.join("known_stations.json"),
             lesson_steps_file: data_dir.join("lesson_steps.json"),
+            lesson_templates_file: data_dir.join("lesson_templates.json"),
             cert_file: certs_dir.join("server.crt"),
             key_file: certs_dir.join("server.key"),
             base_dir,
@@ -118,6 +124,27 @@ impl ServerPaths {
         }
         if !EMBEDDED_AGENT_BYTES.is_empty() {
             return Some(EMBEDDED_AGENT_BYTES.to_vec());
+        }
+        None
+    }
+
+    /// Sprawdza, czy dostępny jest plik `AsystentUcznia.exe` (na dysku lub wbudowany w serwer).
+    pub fn has_student_assistant_binary(&self) -> bool {
+        self.find_candidate_file("AsystentUcznia.exe").is_some()
+            || !EMBEDDED_ASSISTANT_BYTES.is_empty()
+    }
+
+    /// Ładuje bajty `AsystentUcznia.exe` z dysku albo z zasobów wbudowanych.
+    pub fn load_student_assistant_bytes(&self) -> Option<Vec<u8>> {
+        if let Some(path) = self.find_candidate_file("AsystentUcznia.exe") {
+            if let Ok(bytes) = std::fs::read(&path) {
+                if !bytes.is_empty() {
+                    return Some(bytes);
+                }
+            }
+        }
+        if !EMBEDDED_ASSISTANT_BYTES.is_empty() {
+            return Some(EMBEDDED_ASSISTANT_BYTES.to_vec());
         }
         None
     }
@@ -262,7 +289,7 @@ pub fn log_initial_setup_banner(loaded: &LoadedServerConfig) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tablica_shared::auth::verify_secret;
+    use tablica_protocol::auth::verify_secret;
 
     #[test]
     fn generates_and_reloads_server_config() {

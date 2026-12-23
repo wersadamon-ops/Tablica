@@ -295,7 +295,7 @@ async fn run_server() -> Result<()> {
         return Ok(());
     }
 
-    tablica_shared::cleanup_old_logs(&loaded.paths.logs_dir, 14);
+    tablica_protocol::cleanup_old_logs(&loaded.paths.logs_dir, 14);
     let file_appender = tracing_appender::rolling::daily(&loaded.paths.logs_dir, "server.log");
     let (non_blocking, _log_guard) = tracing_appender::non_blocking(file_appender);
     let env_filter = tracing_subscriber::EnvFilter::try_from_default_env()

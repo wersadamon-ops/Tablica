@@ -245,12 +245,14 @@ pub(super) struct CollectFilesReq {
     source_subpath: Option<String>,
 }
 
-pub(super) async fn post_files_collect(
-    State(state): State<SharedState>,
-    Json(req): Json<CollectFilesReq>,
-) -> Result<Json<serde_json::Value>, ApiErr> {
-    let safe_batch = match req
-        .batch_folder
+pub(super) async fn trigger_collect_files_internal(
+    state: SharedState,
+    station_ids: Vec<String>,
+    all: bool,
+    batch_folder: Option<String>,
+    source_subpath: Option<String>,
+) -> Result<serde_json::Value, ApiErr> {
+    let safe_batch = match batch_folder
         .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty())
@@ -272,10 +274,10 @@ pub(super) async fn post_files_collect(
         std::fs::create_dir_all(&batch_dir)
             .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?;
         guard.refresh_collected_batches();
-        guard.collect_target_senders(&req.station_ids, req.all)
+        guard.collect_target_senders(&station_ids, all)
     };
 
-    let source_subpath = req.source_subpath.unwrap_or_default().trim().to_string();
+    let clean_subpath = source_subpath.unwrap_or_default().trim().to_string();
     let mut dispatched = Vec::with_capacity(targets.len());
     let mut outgoing = Vec::with_capacity(targets.len());
 
@@ -290,24 +292,82 @@ pub(super) async fn post_files_collect(
             ServerCommand::CollectFiles {
                 request_id,
                 batch_folder: safe_batch.clone(),
-                source_subpath: source_subpath.clone(),
+                source_subpath: clean_subpath.clone(),
             },
         ));
     }
 
     dispatch_commands(outgoing).await;
-    Ok(Json(json!({
+    Ok(json!({
         "ok": true,
         "batch_folder": safe_batch,
         "count": dispatched.len(),
         "sent_count": dispatched.len(),
         "dispatched": dispatched
-    })))
+    }))
+}
+
+pub(super) async fn post_files_collect(
+    State(state): State<SharedState>,
+    Json(req): Json<CollectFilesReq>,
+) -> Result<Json<serde_json::Value>, ApiErr> {
+    let payload = trigger_collect_files_internal(
+        state,
+        req.station_ids,
+        req.all,
+        req.batch_folder,
+        req.source_subpath,
+    )
+    .await?;
+    Ok(Json(payload))
+}
+
+#[derive(Deserialize, Default)]
+pub(super) struct CollectedFileQuery {
+    #[serde(default)]
+    inline: Option<String>,
+}
+
+fn is_inline_requested(raw: Option<&str>) -> bool {
+    raw.is_some_and(|v| {
+        let t = v.trim();
+        t == "1" || t.eq_ignore_ascii_case("true")
+    })
+}
+
+fn resolve_inline_content_type(file_name: &str, guessed_mime: &str) -> Option<&'static str> {
+    let lower = file_name.to_ascii_lowercase();
+    if lower.ends_with(".png") {
+        return Some("image/png");
+    }
+    if lower.ends_with(".jpg") || lower.ends_with(".jpeg") {
+        return Some("image/jpeg");
+    }
+    if lower.ends_with(".webp") {
+        return Some("image/webp");
+    }
+    if lower.ends_with(".gif") {
+        return Some("image/gif");
+    }
+    if lower.ends_with(".pdf") || guessed_mime == "application/pdf" {
+        return Some("application/pdf");
+    }
+    // Pliki tekstowe, kodu źródłowego oraz HTML/SVG zawsze jako czysty tekst (ochrona przed XSS).
+    const TEXT_EXTS: &[&str] = &[
+        ".txt", ".md", ".csv", ".json", ".py", ".js", ".ts", ".css", ".xml", ".rs", ".c", ".cpp",
+        ".h", ".hpp", ".java", ".ps1", ".bat", ".html", ".htm", ".svg", ".toml", ".yaml", ".yml",
+        ".log",
+    ];
+    if TEXT_EXTS.iter().any(|ext| lower.ends_with(ext)) {
+        return Some("text/plain; charset=utf-8");
+    }
+    None
 }
 
 pub(super) async fn get_collected_file(
     State(state): State<SharedState>,
     Path((batch, file)): Path<(String, String)>,
+    Query(query): Query<CollectedFileQuery>,
 ) -> Result<Response, ApiErr> {
     let Some(clean_batch) = sanitize_single_segment(&batch).filter(|s| s == &batch) else {
         return Err(err_json(
@@ -358,10 +418,27 @@ pub(super) async fn get_collected_file(
 
     let mime = mime_guess::from_path(&file_canon).first_or_octet_stream();
     let safe_hdr_name = clean_file.replace('"', "_");
-    let disp = format!("attachment; filename=\"{safe_hdr_name}\"");
+    let want_inline = is_inline_requested(query.inline.as_deref());
+    let inline_ct = if want_inline {
+        resolve_inline_content_type(&clean_file, mime.as_ref())
+    } else {
+        None
+    };
+
+    let (content_type, disp) = if let Some(ct) = inline_ct {
+        (
+            ct.to_string(),
+            format!("inline; filename=\"{safe_hdr_name}\""),
+        )
+    } else {
+        (
+            mime.as_ref().to_string(),
+            format!("attachment; filename=\"{safe_hdr_name}\""),
+        )
+    };
 
     let mut resp = (StatusCode::OK, bytes).into_response();
-    if let Ok(ct) = HeaderValue::from_str(mime.as_ref()) {
+    if let Ok(ct) = HeaderValue::from_str(&content_type) {
         resp.headers_mut().insert(header::CONTENT_TYPE, ct);
     }
     if let Ok(cd) = HeaderValue::from_str(&disp) {
@@ -371,14 +448,98 @@ pub(super) async fn get_collected_file(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(resp)
 }
 
-pub(super) async fn save_collected_batch_files(
+pub(super) async fn get_collected_batch_zip(
+    State(state): State<SharedState>,
+    Path(batch): Path<String>,
+) -> Result<Response, ApiErr> {
+    let Some(clean_batch) = sanitize_single_segment(&batch).filter(|s| s == &batch) else {
+        return Err(err_json(
+            StatusCode::BAD_REQUEST,
+            "Nieprawidłowa ścieżka partii",
+        ));
+    };
+
+    let collected_dir = {
+        let guard = state.read().await;
+        guard.paths.collected_dir.clone()
+    };
+
+    let base_canon = tokio::fs::canonicalize(&collected_dir)
+        .await
+        .map_err(|_| err_json(StatusCode::NOT_FOUND, "Katalog prac nie istnieje"))?;
+    let batch_dir = collected_dir.join(&clean_batch);
+    let batch_canon = tokio::fs::canonicalize(&batch_dir)
+        .await
+        .map_err(|_| err_json(StatusCode::NOT_FOUND, "Paczka prac nie istnieje"))?;
+
+    if !batch_canon.starts_with(&base_canon) {
+        return Err(err_json(
+            StatusCode::FORBIDDEN,
+            "Niedozwolone wyjście poza katalog zebranych prac",
+        ));
+    }
+
+    let mut entries = Vec::new();
+    let mut rd = tokio::fs::read_dir(&batch_canon)
+        .await
+        .map_err(|_| err_json(StatusCode::NOT_FOUND, "Nie można odczytać katalogu prac"))?;
+
+    while let Some(entry) = rd
+        .next_entry()
+        .await
+        .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+    {
+        let path = entry.path();
+        if let Ok(meta) = tokio::fs::symlink_metadata(&path).await {
+            if meta.is_file() && !meta.file_type().is_symlink() {
+                if let Some(name) = path.file_name().and_then(|n| n.to_str()) {
+                    if let Ok(bytes) = tokio::fs::read(&path).await {
+                        entries.push((name.to_string(), bytes));
+                    }
+                }
+            }
+        }
+    }
+
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+
+    let zip_bytes =
+        tokio::task::spawn_blocking(move || crate::zip_writer::build_zip_archive(&entries))
+            .await
+            .map_err(|e| err_json(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+            .map_err(|e| err_json(StatusCode::PAYLOAD_TOO_LARGE, e.to_string()))?;
+
+    let safe_zip_name = format!("{}.zip", clean_batch.replace('"', "_"));
+    let disp = format!("attachment; filename=\"{safe_zip_name}\"");
+
+    let mut resp = (StatusCode::OK, zip_bytes).into_response();
+    resp.headers_mut().insert(
+        header::CONTENT_TYPE,
+        HeaderValue::from_static("application/zip"),
+    );
+    if let Ok(cd) = HeaderValue::from_str(&disp) {
+        resp.headers_mut().insert(header::CONTENT_DISPOSITION, cd);
+    }
+    resp.headers_mut().insert(
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    );
+    resp.headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(resp)
+}
+
+pub(super) async fn save_collected_batch_files_with_student(
     collected_dir: &PathBuf,
     batch_folder: &str,
     station_name: &str,
-    files: Vec<tablica_shared::protocol::CollectedFileEntry>,
+    student_name: &str,
+    files: Vec<tablica_protocol::protocol::CollectedFileEntry>,
 ) -> anyhow::Result<(String, Vec<String>)> {
     tokio::fs::create_dir_all(collected_dir).await?;
     let base_canon = tokio::fs::canonicalize(collected_dir).await?;
@@ -389,7 +550,12 @@ pub(super) async fn save_collected_batch_files(
 
     for entry in files {
         let (safe_session, combined_file) =
-            build_collected_rel_path(&safe_batch_out, station_name, &entry.relative_path)?;
+            tablica_protocol::model::build_collected_rel_path_with_student(
+                &safe_batch_out,
+                station_name,
+                student_name,
+                &entry.relative_path,
+            )?;
         safe_batch_out = safe_session.clone();
 
         let batch_path = collected_dir.join(&safe_session);

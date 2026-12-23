@@ -8,13 +8,13 @@ use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
 use std::sync::atomic::Ordering;
-use tablica_shared::auth::{
+use tablica_protocol::auth::{
     issue_session_token, now_epoch_ms, now_epoch_secs, verify_session_token,
 };
-use tablica_shared::model::{
+use tablica_protocol::model::{
     sanitize_chat_text, sanitize_station_id, ChatMessage, ChatSenderRole, ScreenArrow,
 };
-use tablica_shared::protocol::ServerCommand;
+use tablica_protocol::protocol::ServerCommand;
 use tokio::sync::broadcast;
 use tokio::time::{timeout, Duration};
 use uuid::Uuid;
@@ -25,7 +25,7 @@ use super::{
     SESSION_TTL_SECS,
 };
 use crate::state::{dispatch_commands, SharedState, TeacherWsEvent};
-use tablica_shared::MAX_WS_FRAME_BYTES;
+use tablica_protocol::MAX_WS_FRAME_BYTES;
 
 pub(super) const MODERATOR_COOKIE_NAME: &str = "tablica_mod_session";
 const MOD_SUBJECT_PREFIX: &str = "mod:";
@@ -673,15 +673,12 @@ pub(super) async fn post_moderator_clear_arrows(
     Ok(Json(json!({ "ok": true, "station_id": sid })))
 }
 
+use tablica_protocol::video_frame::extract_station_id_from_teacher_frame;
+use tablica_protocol::ws_events::ModeratorWsCommand;
+
 // ============================================================================
 // WEBSOCKET MODERATORA (/ws/moderator)
 // ============================================================================
-
-#[derive(Deserialize)]
-#[serde(tag = "type", rename_all = "snake_case")]
-enum ModeratorWsCommand {
-    WatchStation { station_id: Option<String> },
-}
 
 struct ModSessionGuard {
     state: SharedState,
@@ -732,14 +729,7 @@ impl Drop for ModSessionGuard {
 }
 
 fn extract_station_id_from_binary_frame(pkt: &Bytes) -> Option<&str> {
-    if pkt.len() <= 8 || pkt[0] != 0x01 {
-        return None;
-    }
-    let sid_len = pkt[7] as usize;
-    if 8 + sid_len > pkt.len() {
-        return None;
-    }
-    std::str::from_utf8(&pkt[8..8 + sid_len]).ok()
+    extract_station_id_from_teacher_frame(pkt)
 }
 
 pub(super) async fn ws_moderator_upgrade(

@@ -8,6 +8,10 @@ pub(super) struct LockReq {
     all: bool,
     active: bool,
     message: Option<String>,
+    #[serde(default)]
+    soft_pause: Option<bool>,
+    #[serde(default)]
+    grace_secs: Option<u8>,
 }
 
 pub(super) async fn post_lock(
@@ -27,7 +31,9 @@ pub(super) async fn post_lock(
 
     let message = req
         .message
-        .unwrap_or_else(|| "ODŁÓŻ MYSZKĘ • PODNIEŚ WZROK • POSŁUCHAJ NAUCZYCIELA".to_string());
+        .unwrap_or_else(|| "Pauza na chwilę — spójrz na tablicę".to_string());
+    let soft_pause = req.soft_pause.unwrap_or(true);
+    let grace_secs = req.grace_secs.unwrap_or(0).min(15);
     let outgoing: Vec<_> = targets
         .into_iter()
         .map(|(_, _, tx)| {
@@ -36,6 +42,8 @@ pub(super) async fn post_lock(
                 ServerCommand::SetLockScreen {
                     active: req.active,
                     message: message.clone(),
+                    soft_pause,
+                    grace_secs,
                 },
             )
         })
@@ -630,13 +638,35 @@ pub(super) struct ClassroomModeReq {
     mode: ClassroomMode,
     #[serde(default)]
     message: Option<String>,
+    #[serde(default)]
+    soft_pause: Option<bool>,
+    #[serde(default)]
+    grace_secs: Option<u8>,
 }
 
 pub(super) async fn post_classroom_mode(
     State(state): State<SharedState>,
     Json(req): Json<ClassroomModeReq>,
 ) -> Result<Json<serde_json::Value>, ApiErr> {
-    let needs_stop_demo = req.mode != ClassroomMode::Demo;
+    let payload = apply_classroom_mode_internal(
+        state,
+        req.mode,
+        req.message,
+        req.soft_pause.unwrap_or(true),
+        req.grace_secs.unwrap_or(0).min(15),
+    )
+    .await?;
+    Ok(Json(payload))
+}
+
+pub(super) async fn apply_classroom_mode_internal(
+    state: SharedState,
+    mode: ClassroomMode,
+    message: Option<String>,
+    soft_pause: bool,
+    grace_secs: u8,
+) -> Result<serde_json::Value, ApiErr> {
+    let needs_stop_demo = mode != ClassroomMode::Demo;
     if needs_stop_demo {
         let _ =
             super::demo::apply_demo_internal(state.clone(), vec!["all".into()], true, false).await;
@@ -644,8 +674,8 @@ pub(super) async fn post_classroom_mode(
 
     let (cmds, lock_msg, count, outdated_stations) = {
         let mut guard = state.write().await;
-        guard.classroom_mode = req.mode;
-        if let Some(ref raw_msg) = req.message {
+        guard.classroom_mode = mode;
+        if let Some(ref raw_msg) = message {
             let clean = raw_msg.trim();
             if !clean.is_empty() {
                 guard.classroom_lock_message = clean.to_string();
@@ -653,7 +683,7 @@ pub(super) async fn post_classroom_mode(
         }
         let lock_msg = guard.classroom_lock_message.clone();
 
-        if req.mode == ClassroomMode::Exam {
+        if mode == ClassroomMode::Exam {
             guard.voice_active = false;
             guard.voice_target_ids.clear();
         }
@@ -681,7 +711,7 @@ pub(super) async fn post_classroom_mode(
                 outdated.push(conn.summary.name.clone());
             }
 
-            match req.mode {
+            match mode {
                 ClassroomMode::Work => {
                     if conn.summary.locked {
                         conn.summary.locked = false;
@@ -691,6 +721,8 @@ pub(super) async fn post_classroom_mode(
                             ServerCommand::SetLockScreen {
                                 active: false,
                                 message: String::new(),
+                                soft_pause: false,
+                                grace_secs: 0,
                             },
                         ));
                     }
@@ -724,6 +756,8 @@ pub(super) async fn post_classroom_mode(
                         ServerCommand::SetLockScreen {
                             active: true,
                             message: lock_msg.clone(),
+                            soft_pause,
+                            grace_secs,
                         },
                     ));
                     if is_v30 {
@@ -739,6 +773,8 @@ pub(super) async fn post_classroom_mode(
                             ServerCommand::SetLockScreen {
                                 active: false,
                                 message: String::new(),
+                                soft_pause: false,
+                                grace_secs: 0,
                             },
                         ));
                     }
@@ -773,6 +809,8 @@ pub(super) async fn post_classroom_mode(
                             ServerCommand::SetLockScreen {
                                 active: false,
                                 message: String::new(),
+                                soft_pause: false,
+                                grace_secs: 0,
                             },
                         ));
                     }
@@ -827,7 +865,7 @@ pub(super) async fn post_classroom_mode(
             upserts.push(conn.summary.clone());
         }
 
-        guard.emit_teacher_event(&TeacherWsEvent::ClassroomModeUpdated { mode: req.mode });
+        guard.emit_teacher_event(&TeacherWsEvent::ClassroomModeUpdated { mode });
         for summary in upserts {
             guard.emit_station_upsert(&summary);
         }
@@ -837,37 +875,37 @@ pub(super) async fn post_classroom_mode(
 
     dispatch_commands(cmds).await;
 
-    if req.mode == ClassroomMode::Demo {
+    if mode == ClassroomMode::Demo {
         let demo_res =
             super::demo::apply_demo_internal(state.clone(), vec!["all".into()], true, true).await?;
         let demo_sent = demo_res
             .get("sent_count")
             .and_then(|v| v.as_u64())
             .unwrap_or(0);
-        return Ok(Json(json!({
+        return Ok(json!({
             "ok": true,
-            "mode": req.mode,
+            "mode": mode,
             "count": demo_sent,
             "sent_count": demo_sent,
             "demo": demo_res,
             "outdated_stations": outdated_stations
-        })));
+        }));
     }
 
     tracing::info!(
-        mode = ?req.mode,
+        mode = ?mode,
         count,
         message = %lock_msg,
         "Przełączono tryb sali"
     );
 
-    Ok(Json(json!({
+    Ok(json!({
         "ok": true,
-        "mode": req.mode,
+        "mode": mode,
         "count": count,
         "sent_count": count,
         "outdated_stations": outdated_stations
-    })))
+    }))
 }
 
 #[derive(Deserialize, Default)]
@@ -888,6 +926,12 @@ pub(super) async fn post_reset_room(
         guard.classroom_mode = ClassroomMode::Work;
         guard.voice_active = false;
         guard.voice_target_ids.clear();
+        if let Some(cancel_tx) = guard.timer_cancel_tx.take() {
+            let _ = cancel_tx.send(true);
+        }
+        guard.lesson_timer = tablica_protocol::model::LessonTimerState::default();
+        guard.active_poll = None;
+        guard.chat_threads.clear();
 
         let mut cleared_steps = guard.lesson_steps.clone();
         cleared_steps.active = false;
@@ -901,6 +945,11 @@ pub(super) async fn post_reset_room(
         let mut affected = 0usize;
 
         for conn in guard.agents.values_mut() {
+            conn.summary.steps_mask = 0;
+            conn.summary.student_name.clear();
+            conn.summary.work_submitted_count = 0;
+            conn.summary.unread_chat_count = 0;
+
             if !conn.summary.online {
                 continue;
             }
@@ -923,6 +972,8 @@ pub(super) async fn post_reset_room(
                     ServerCommand::SetLockScreen {
                         active: false,
                         message: String::new(),
+                        soft_pause: false,
+                        grace_secs: 0,
                     },
                 ));
             }
@@ -967,15 +1018,34 @@ pub(super) async fn post_reset_room(
                 ));
             }
             if supports_native_content_block(&ver) {
-                conn.summary.content_blocked = true;
-                outgoing.push((tx.clone(), ServerCommand::SetContentBlock { active: true }));
+                conn.summary.content_blocked = false;
+                outgoing.push((tx.clone(), ServerCommand::SetContentBlock { active: false }));
             }
             if supports_v27_system_lockdown(&ver) {
-                conn.summary.file_lock_active = true;
-                outgoing.push((tx.clone(), ServerCommand::SetFileLock { active: true }));
+                conn.summary.file_lock_active = false;
+                outgoing.push((tx.clone(), ServerCommand::SetFileLock { active: false }));
             }
             if is_v30 {
                 outgoing.push((tx.clone(), ServerCommand::SetAudioMute { muted: false }));
+            }
+            if supports_v41_features(&ver) {
+                outgoing.push((
+                    tx.clone(),
+                    ServerCommand::SetLessonTimer {
+                        active: false,
+                        label: String::new(),
+                        remaining_secs: 0,
+                        paused: false,
+                        duration_secs: 0,
+                    },
+                ));
+                outgoing.push((
+                    tx.clone(),
+                    ServerCommand::SetPoll {
+                        poll: tablica_protocol::model::PollPrompt::default(),
+                    },
+                ));
+                outgoing.push((tx.clone(), ServerCommand::ClearStudentSession));
             }
             if close_browsers {
                 outgoing.push((
@@ -999,6 +1069,10 @@ pub(super) async fn post_reset_room(
         guard.emit_teacher_event(&TeacherWsEvent::LessonStepsUpdated {
             lesson_steps: cleared_steps.clone(),
         });
+        guard.emit_teacher_event(&TeacherWsEvent::LessonTimerUpdated {
+            timer: tablica_protocol::model::LessonTimerState::default(),
+        });
+        guard.emit_teacher_event(&TeacherWsEvent::PollUpdated { poll: None });
         for summary in upserts {
             guard.emit_station_upsert(&summary);
         }

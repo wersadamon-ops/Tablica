@@ -230,9 +230,9 @@ fn prepare_windows_icon_resource(out_dir: &Path) {
     let rc_body = format!(
         "1 ICON \"tablica_teacher.ico\"\n\
          1 VERSIONINFO\n\
-         FILEVERSION 2,5,0,0\n\
-         PRODUCTVERSION 2,5,0,0\n\
-         FILEOS 0x40004\n\
+         FILEVERSION 4,0,0,0\n\
+         PRODUCTVERSION 4,0,0,0\n\
+         FILEOS 0x40004\n\\
          FILETYPE 0x1\n\
          BEGIN\n\
            BLOCK \"StringFileInfo\"\n\
@@ -292,12 +292,44 @@ fn prepare_windows_icon_resource(out_dir: &Path) {
     }
 }
 
+fn prepare_embedded_assistant(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    println!("cargo:rerun-if-env-changed=TABLICA_EMBED_ASSISTANT_EXE");
+    let dst = out_dir.join("embedded_assistant.bin");
+
+    if let Some(src_os) = std::env::var_os("TABLICA_EMBED_ASSISTANT_EXE") {
+        let src = PathBuf::from(src_os);
+        if src.is_file() {
+            println!("cargo:rerun-if-changed={}", src.display());
+            std::fs::copy(&src, &dst)?;
+            return Ok(());
+        }
+    }
+
+    if let Ok(manifest_dir) = std::env::var("CARGO_MANIFEST_DIR") {
+        let fallback = PathBuf::from(manifest_dir)
+            .join("..")
+            .join("..")
+            .join("tools")
+            .join("asystent-ucznia")
+            .join("AsystentUcznia.exe");
+        if fallback.is_file() {
+            println!("cargo:rerun-if-changed={}", fallback.display());
+            std::fs::copy(&fallback, &dst)?;
+            return Ok(());
+        }
+    }
+
+    std::fs::write(&dst, [])?;
+    Ok(())
+}
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out_dir = std::env::var_os("OUT_DIR")
         .map(PathBuf::from)
         .ok_or("Missing OUT_DIR environment variable")?;
 
     prepare_embedded_agent(&out_dir)?;
+    prepare_embedded_assistant(&out_dir)?;
     prepare_windows_icon_resource(&out_dir);
     Ok(())
 }

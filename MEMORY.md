@@ -1,8 +1,77 @@
 # Pamięć projektu: Tablica
 
-Ostatnia aktualizacja: **2026-12-01 20:58**
+Ostatnia aktualizacja: **2026-12-22 22:51**
 
 ## Co zrobiono
+- **v5.0-MVP (Etap 1 — Prostota, minimalizm, spokój i psychologia współpracy)**:
+  - **Protokół (`crates/protocol/src/protocol.rs`, `web/src/types/protocol.ts`)**: wstecznie kompatybilne (`#[serde(default)]`) pola `soft_pause` i `grace_secs` w `SetLockScreen`, `duration_secs` w `SetLessonTimer` oraz `SetTeacherPresence { viewing, controlling }`.
+  - **Serwer Rust (`crates/server/src/routes/{ws_agent,policies,classroom_tools}.rs`, `state.rs`)**:
+    - Zatwierdzona polityka startowa **A1**: `personalization_locked = true` (duży, wyraźny kursor zostaje domyślnie WŁ.!), `file_lock_active = false`, `content_blocked = false` (poza trybem Sprawdzian).
+    - Czyszczenie `chat_threads` i `unread_chat_count` przy `POST /api/reset-room` (*Zakończ lekcję*).
+    - Obsługa 2 form pauzy (`soft_pause`, `grace_secs`) i spokojnych komunikatów bez CAPS LOCK-a.
+  - **Agent Win32 (`crates/agent/src/helper/{lock_overlay,mod,content_guard}.rs`, `service/ws_client.rs`)**:
+    - Dwie formy pauzy: `soft_pause == true` (spokojna nakładka bez haków klawiatury/myszy) i `soft_pause == false` (twarda blokada z hakami, 30 s watchdogiem i awaryjnym PIN `Ctrl+Alt+Shift+U`); usunięto wymuszone `.to_uppercase()`; opcjonalne `grace_secs` s uprzedzenia („Za X s pauza — dokończ zdanie”).
+    - Jawność podglądu/sterowania: dyskretny komunikat w HUD ucznia przy otwarciu Focus / sterowaniu.
+    - Zawężono dopasowania `content_guard.rs` (brak fałszywego zamykania kart ze słowem `game` w neutralnych tytułach, np. `Endgame`).
+  - **Panel WWW (`web/index.html`, `web/src/styles/main.css`, `web/src/state/store.ts`, `web/src/ui/{grid,classroomTools}.ts`, `web/src/main.ts`)**:
+    - Domyślny **Widok Spokojny** (`livePreviewEnabled = false`), przełącznik trybu **Ciemnego** (`:root[data-theme="dark"]` + `localStorage`), ukryty redundantny pasek `/uczen`, pływający kontekstowy pasek zaznaczenia `#selection-action-bar`, 2 formy pauzy + 5 s uprzedzenia w `#dialog-lock`, bezpieczny domyślny `restart` w `#dialog-power`, modal `#dialog-rename-student` zamiast `window.prompt()` (weryfikowane w `tests/e2e_ui_smoke.mjs`).
+  - **Biblioteki GitHub + Lifehacki Antigravity (v5.0-MVP+)**:
+    - **UI (`web/`)**: lokalny font `@fontsource-variable/inter` (100% offline w LAN), ikony `lucide`, Paleta Poleceń **`Ctrl+K`** (`web/src/ui/commandPalette.ts` — szybkie akcje + wyszukiwanie uczniów/Focus z klawiatury) oraz `View Transitions API` przy zmianie motywu Jasny ↔ Ciemny.
+    - **Wydajność SIMD (`crates/agent/`)**: `fast_image_resize = "5"` (AVX2/SSE4.1, zero C-deps) w `dxgi_capture.rs` z bezpiecznym fallbackiem.
+    - **Kontrakt Rust → TS (`crates/protocol/`)**: `ts-rs = "10"` wyłącznie w `[dev-dependencies]` (`#[cfg_attr(test, derive(ts_rs::TS))]`, test `export_shared_ts_contracts`) — zero narzutu w binarkach release.
+    - **Standardy i QA**: dodano skill projektowy `.gemini/skills/tablica-standards/SKILL.md` oraz krok `[6/6]` w `scripts/qa-gate.ps1` sprawdzający budżet `web/dist` (`610.5 KB` < 2.5 MB).
+  - **Bramka QA (`scripts/qa-gate.ps1`)**: **ALL PASS** (`npx tsc --noEmit` PASS, `npm run build` PASS, `e2e_ui_smoke.mjs` PASS `ts_modules=19 teacher_dom_ids=276`, `cargo fmt --check` PASS, `cargo clippy -D warnings` PASS, `cargo test --workspace` **156/156 PASS**, `web/dist = 610.5 KB`).
+  - **Naprawa aktualizacji OTA (`schtasks.exe /RU SYSTEM` + `ota-swap.cmd` + uniwersalny rescue dla `v4.0.0`)**:
+    - Diagnoza z `dist\data\logs\server.log.2026-12-23`: agent `laptop_nto1ht6d` (`v4.0.0`) pobrał aktualizację i wysłał `UpdateStage::Restarting`, ale jego lokalny skrypt podmiany (`powershell.exe` wewnątrz Job Objectu usługi) nie zatrzymał/nie podmienił usługi, a automatyczny `ota_rescue_` na serwerze był ograniczony wyłącznie do `v2.0.0`.
+    - `crates/agent/src/service/updater.rs`: dodano niezawodny `build_ota_swap_cmd` (pure 7-bit ASCII, `sc stop`, `taskkill`, 20 prób podmiany z `.bak` i rollbackiem, `sc start`, logowanie do `ota-swap.log`) uruchamiany poza Job Objectem przez `schtasks.exe /RU SYSTEM /RL HIGHEST` (z fallbackiem `CREATE_BREAKAWAY_FROM_JOB | CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW`).
+    - `crates/server/src/routes/{ota,ws_agent}.rs`: uogólniono `ota_rescue_` na wszystkie wersje agentów (`2.5 s` dla `v2.0.0`, `8 s` dla `v4.0.0+`).
+    - `QA GATE: ALL PASS` (**157/157** testów Rust PASS, w tym `generates_safe_ota_swap_cmd` i AST `builds_and_validates_legacy_v200_ota_rescue_script`).
+    - Zbudowano `dist\TablicaUczen.exe` (`7,61 MB`, `7 977 472 B` < 10 MB) oraz `target\release\TablicaNauczyciel.exe` (do podmiany po zamknięciu działającego `dist\TablicaNauczyciel.exe`).
+  - **v6.1 UI Reborn (Tailwind CSS v4 + OKLCH 2026 — 100% responsywne od 600 px do 2560 px)**:
+    - Naprawiono zawijanie belki na wąskich oknach (`620–1140 px`): `.v6-topbar` ma teraz `block-size: auto` i czysty układ 2-wierszowy poniżej `1140 px` (zero nakładania się na karty!).
+    - Przebudowano karty stanowisk na prawdziwe klasy DOM z `grid.ts`: bezramkowy ekran **`16:9` u góry karty od krawędzi do krawędzi** (`order: -1`), półprzezroczysta szklana etykieta aktywnego okna (`Pulpit` zamiast `Program Manager`), czysta dolna belka `.station-card-head` pod ekranem, ciemny scrollbar w `Ctrl+K`.
+    - `QA GATE: ALL PASS` (`web/dist = 624.8 KB`, `teacher_dom_ids = 278`, `156/156` testów PASS).
+    - Zaktualizowano `dist\TablicaNauczyciel.exe` (`15,17 MB`, `15 909 376 B`, SHA-256 `2FF02AEAE83A91031164BB748528D8BC3523A6664DA7BA7D225F7F45462AB41E`) oraz `dist\TablicaNauczyciel-Instalator.exe` i `AppData\Local\TablicaNauczyciel\TablicaNauczyciel.exe`.
+  - **v6.0 UI (Tailwind CSS v4 + Basecoat/shadcn OKLCH 2026 — przebudowa od zera)**:
+    - Usunięto lewy `icon-rail` i drugi pasek `workspace-subbar` → **JEDNA czysta belka górna `58 px`** (`.v6-topbar`, `92%` ekranu dla klasy) z dwoma czystymi popoverami (`Lekcja ▾` i `⚙`), wyraźnym przyciskiem **`⏻ Wyłącz`** oraz kontrastowym pływającym dolnym dockiem zaznaczenia (`#selection-action-bar`).
+    - Domyślny widok: **duże, bezramkowe karty z podglądem ekranu `16:9`** (`tablica_v6_live_preview_enabled = true`) + 1 klik na Widok Spokojny.
+    - Pełna weryfikacja wizualna w przeglądarce (`1366×768`, tryb jasny + ciemny OKLCH + `Lekcja ▾` + `Ctrl+K`) oraz `QA GATE: ALL PASS` (`web/dist = 621.6 KB`, `teacher_dom_ids = 278`, `156/156` testów PASS).
+    - Zaktualizowano `dist\TablicaNauczyciel.exe`: `15,17 MB` (`15 905 280 B`), SHA-256 `927176E79ABD946ADB74C999DFD237C07D38409114D8D80DC90F09E1095F8D73`.
+  - **Release build (`installer/build-release.ps1`, zachowano `dist\data\server.toml`)**:
+    - `dist\TablicaNauczyciel.exe` i `dist\TablicaNauczyciel-Instalator.exe`: `15,16 MB` (`15 892 992 B`), SHA-256 `fa36210081bdd39e01f7223a53a4b367a33abaca24d008ebe6cac9070e03ff24`
+    - `dist\TablicaUczen.exe`: `7,61 MB` (`7 976 448 B` < 10 MB, z SIMD `fast_image_resize`), SHA-256 `ac66b8a65ad214210bb8d819f1481481630d3b3a3b9bc4c3eafa9a1e43eeb413`
+    - `dist\TablicaUczen-Instalator.exe` (sparowany): `7,61 MB` (`7 976 783 B`), SHA-256 `7f36a65c5a5f647f7b0bb9c0653cd8ad9dd94586f9efe0e314f4079048392f38`
+  - **Live smoke test `dist\TablicaNauczyciel.exe`** (`TABLICA_LOCAL_UI_PORT=54700`, `--no-browser --no-tray --no-autostart --no-firewall`): `SMOKE_OK` (`html_bytes=105253`, `missing_ids=0`, `login=200`, `server_toml_kept=True`).
+- **v4.1.0 (Produktywność na lekcji — pakiety 1–3, pełna wsteczna kompatybilność `< 4.1.0`)**:
+  - **Pakiet 1 — Minutnik lekcyjny w HUD ucznia + Szybka ankieta / „Termometr zrozumienia”**:
+    - Backend (`crates/server/src/routes/classroom_tools.rs`, `state.rs`): `POST /api/timer` (`start`/`pause`/`resume`/`add_seconds`/`stop`, automatyczna akcja po `00:00`: `none` / `lock_screens` / `collect_files`, synchronizacja `remaining_secs` niezależna od dryfu zegara), `POST /api/poll/start` (presety `thermometer`, `yes_no`, `abcd`, `custom`) i `POST /api/poll/stop`, izolacja starszych agentów `< 4.1.0` (`supports_v41_features`, lista `outdated_stations`).
+    - Agent Win32 (`crates/agent/src/helper/student_hud.rs`, `student_poll.rs`, `service/ws_client.rs`): zegar `MM:SS` w HUD (z ostrzeżeniem < 60 s), natywne okno głosowania `StudentPollController` z kolorowymi przyciskami i natychmiastowym zapisem głosu (`StudentPollVote`).
+    - Web UI (`web/src/ui/classroomTools.ts`, `web/index.html`): modale `#dialog-timer` i `#dialog-poll`, lokalne odliczanie co 1 s, wyniki na żywo z klikalnymi pigułkami stanowisk (otwarcie Focus) oraz akcją „Zaznacz tę grupę”.
+  - **Pakiet 2 — Szablony scenariuszy lekcji + Postęp klasowy po masce bitowej (`steps_mask`)**:
+    - Persystencja szablonów w `data/lesson_templates.json` (`GET/POST /api/lesson-templates`, `DELETE /api/lesson-templates/:id`) z 3 domyślnymi szablonami PL; opcjonalne linki startowe (`quick_urls` -> `/api/launch`) oraz automatyczny start minutnika (`timer_mins`) przy publikacji instrukcji.
+    - Rozszerzono `Telemetry`, `StationSummary` i `AgentMessage::Telemetry` o pole `steps_mask: u32`; panel `#dialog-steps` wyświetla podsumowanie ukończeń klasy oraz per-krok pigułki `done/online` z listą nazwisk w tooltipie (`web/src/ui/voiceSteps.ts`, `web/src/ui/grid.ts`).
+  - **Pakiet 3 — Meldunek uczniów (`student_name`), „Oddaj pracę” z HUD, paczka `.zip` i bezpieczny podgląd `?inline=1`**:
+    - Natywne okno meldunku (`student_checkin.rs`, `/api/checkin/request`, `/api/checkin/set`), wyświetlanie imienia ucznia na kartach siatki (`grid.ts`), w kolejce rąk, w ankiecie i w panelu moderatora (`web/src/moderator/app.ts`).
+    - Przycisk „Oddaj pracę” w HUD + okno Dropzone / `IFileOpenDialog` (`student_submit.rs`, limit `25 MB` = `MAX_STUDENT_SUBMIT_BYTES`) wysyłające pliki do katalogu `Oddane_<YYYY-MM-DD>` z potwierdzeniem `ShowMessage`.
+    - Streamer PKZIP UTF-8 (`crates/server/src/zip_writer.rs`, `GET /api/collected/:batch/zip` z DEFLATE/STORE i IEEE CRC-32) oraz bezpieczny podgląd `#collect-preview-pane` (`?inline=1` w `files.rs` serwuje `.html`/`.htm`/`.svg` i kod jako `text/plain; charset=utf-8` z `X-Content-Type-Options: nosniff`; rendering tekstowy przez `.textContent`).
+  - **Bramki QA v4.1.0 (wszystkie PASS)**:
+    - Audyt: `0` wywołań `.unwrap()`/`.expect()` poza `#[cfg(test)]` w `crates/server/src` i `crates/agent/src`; `0` typu `any` w `web/src`.
+    - Frontend: `npx tsc --noEmit` PASS, `npm run build` (25 modułów) PASS, `node tests/e2e_ui_smoke.mjs` PASS (`ts_modules=18 teacher_dom_ids=257 mod_dom_ids=35 dist_js=5 dist_css=3 binary_tests=PASS`).
+    - Rust: `cargo fmt --all -- --check` PASS, `cargo clippy --workspace --all-targets -- -D warnings` PASS, `cargo test --workspace` PASS (**155/155**: `tablica-agent` 61, `tablica-protocol` 33, `tablica-server` 24 lib + 13 bin + 24 integration w tym `v410_timer_poll_templates_checkin_submit_and_zip`).
+  - **Release build v4.1.0 (`installer/build-release.ps1`, zachowano `dist\data\server.toml`)**:
+    - `dist\TablicaNauczyciel.exe` i `dist\TablicaNauczyciel-Instalator.exe`: `14,3 MB` (`14 995 968 B`), SHA-256 `5f96d31fd5fd909c3b7d25a18e06dd12b23fdfda73c76fbc276434792a604bd6`
+    - `dist\TablicaUczen.exe`: `6,98 MB` (`7 321 088 B` < 10 MB), SHA-256 `a69efccc32a70d33be6fc265894d2b4db59c765c6dd97f9731b056d25086c321`
+    - `dist\TablicaUczen-Instalator.exe` (sparowany): `6,98 MB` (`7 321 423 B`), SHA-256 `6b39e3767281c2cfccd465a1232c81170b8415bda6e8f2ef6ecb4472634f5189`
+  - **Live smoke test `dist\TablicaNauczyciel.exe`** (tymczasowy `TABLICA_DATA_DIR`, porty `54600/54601/54645`): `GET /` `200 OK` (`101 180 B`, obecne wszystkie nowe ID v4.1.0), `POST /api/auth/login` `200`, `GET /api/state` (`server_version == "4.1.0"`, `lesson_timer`, `active_poll`, `lesson_templates` = 3), `GET /api/lesson-templates` = 3, `dist\data\server.toml` zachowany (`True`).
+- **v4.0.0 (Rój Tablica, migracja workspace Rust + TypeScript)** — Faza 3 (QA/Build) zakończona:
+  - Architektura: `crates/protocol` (`tablica-protocol`), `crates/agent` (`tablica-agent`, binarka `TablicaUczen`, usługa + helper w jednym pliku), `crates/server` (`tablica-server`, osadzony `web/dist`), frontend `web/` (Vite MPA + ścisły TypeScript). Usunięto przestarzały `web-ui/` po weryfikacji parytetu (wszystkie ID DOM z `web-ui/index.html` i `moderator.html` oraz wszystkie endpointy `/api/*`, `/ws/*` obecne w `web/`; nowe ID: `btn-hands-lower-all`, `btn-hands-select-all`, `hands-queue-list`, `hands-queue-popover`).
+  - Dual-channel wideo: `/ws/agent/video` (`0x02`) -> `/ws/teacher/video` (`0x01`), sterowanie `/ws/agent` i `/ws/teacher?video=separate` bez blokowania; głos `0x03` (G.711 μ-law 16 kHz).
+  - Audyt protokołu Rust <-> TS (`video_frame.rs`, `voice_codec.rs`, `ws_events.rs`, `protocol.rs`, `model.rs` vs `web/src/types/protocol.ts`): zgodne magic bajty (`0x01`/`0x02`/`0x03`), tagi `snake_case`, pola JSON, `parseTeacherBinaryFrame` i `packVoicePacket`.
+  - Higiena: `0` `.unwrap()`/`.expect()` poza `#[cfg(test)]` w `crates/agent/src` i `crates/server/src`; `0` typu `any` w `web/src` (weryfikacja AST TS w `tests/e2e_ui_smoke.mjs`).
+  - Zaktualizowano `installer/build-release.ps1` (web -> agent -> serwer z `TABLICA_EMBED_AGENT_EXE`, zachowanie `dist\\data\\server.toml`, raport MB/B/SHA-256), `tests/e2e_ui_smoke.mjs` (DOM ID, `web/dist`, testy `parseTeacherBinaryFrame`/`packVoicePacket`), `INSTRUKCJA_WDROZENIA.md`.
+  - Bramki QA (wszystkie PASS): `npx tsc --noEmit`, `npm run build` (21 modułów), `node tests/e2e_ui_smoke.mjs` (`ts_modules=16 teacher_dom_ids=209 mod_dom_ids=35 dist_js=3 dist_css=2 binary_tests=PASS`), `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace` (143/143: agent 54, protocol 31, server lib 23 + bin 13 + integration 22). Pierwsze `cargo fmt --check` wykryło formatowanie w `crates/protocol/src/video_frame.rs` — poprawione przez autora i powtórzone.
+  - Build release (`installer/build-release.ps1`, brak `dist\\data\\server.toml` -> niesparowany `TablicaUczen-Instalator.exe`): `TablicaNauczyciel.exe` i `TablicaNauczyciel-Instalator.exe` (14 342 144 B, 13,68 MB, SHA-256 `6172edfcbb6e09de04815e54aecd926a25ffa99fcef1f87a85b0379e12397599`), `TablicaUczen.exe` i `TablicaUczen-Instalator.exe` (7 069 184 B, 6,74 MB — cel < 10 MB spełniony, SHA-256 `7a56a0e4a8875405e9559bad02ea1683b64ca539833c37233ad9918bf5b3ded1`).
+  - Test na żywo `dist\\TablicaNauczyciel.exe` (izolowany tymczasowy `TABLICA_DATA_DIR`, porty 54500/54501/54545): `GET /` 200 `text/html` (86 827 B, formularz logowania), `GET /moderator` 200 `text/html` (7 079 B), `GET /assets/main-*.js` 200 `text/javascript` z `Cache-Control: public, max-age=31536000, immutable`, `GET /api/state` bez sesji 401; proces zamknięty, katalog tymczasowy usunięty.
 - Dodano obsługę wykrywania serwer/agent przez **unicast UDP dla małych podsieci (`/30`..`/26`, w tym hotspot iPhone `/28`)** oraz wydłużono okno nasłuchu agenta:
   - `crates/server/src/discovery.rs`: `NetworkInfo::unicast_probe_addrs`, `collect_small_subnet_hosts()`, odświeżanie interfejsów sieciowych co 30 s (`tick_count.is_multiple_of(10)`) i rozsyłanie `DiscoveryBeacon` również na adresy unicast w małych podsieciach; test `collects_small_subnet_unicast_hosts_for_hotspot_slash28`.
   - `crates/agent-service/src/ws_client.rs`: `collect_udp_discovery_targets_from_pairs()` / `detect_udp_discovery_targets()` (wysyłanie `TABLICA_STUDENT_HELLO` na globalny broadcast, broadcasty podsieci i pozostałe hosty małych podsieci) oraz wydłużenie nasłuchu na porcie `45454` z `1600 ms` do `3500 ms`; test `collects_udp_discovery_targets_for_slash28_and_slash24`.
@@ -28,7 +97,7 @@ Ostatnia aktualizacja: **2026-12-01 20:58**
 - Zbudowano binaria v3.0.1 w dist\\ (zachowano dist\\data\\server.toml): TablicaNauczyciel.exe i TablicaNauczyciel-Instalator.exe (13 706 240 B, SHA-256 71f6eea070e2c6e25139157132f0d81c507f1ac2065b2e2549666941861dd03d), TablicaUczen.exe (6 753 280 B, SHA-256 ca1c45c2912b4be497c1e916455a18e3a3250f92cc628e92e61bb51839ea76a4), TablicaUczen-Instalator.exe (6 753 613 B, SHA-256 a13bce8c0a9dbeeffff35a5ba8c0ba23b9411977b1cedc450634363d2fa47bdb) oraz wyczyszczono target/ przez cargo clean.
 
 ## Aktualny stan
-Poprawka unicast discovery dla małych podsieci/hotspotów (`/28`) jest wdrożona, przetestowana (134/134 PASS) i zbudowana w `dist\`. Działający proces `TablicaNauczyciel.exe` (PID `24972`) pracuje jeszcze ze starej binarki (uruchomionej z uprawnieniami Administratora) i wymaga ręcznego zamknięcia / uruchomienia nowego instalatora przez użytkownika.
+Wersja **v4.1.0** zbudowana w `dist\\` (punkt kontrolny Git sprzed prac: `checkpoint/20261208-150058-pre-v410`), wszystkie bramki QA (155/155 testów Rust, `tsc`, `vite build`, `e2e_ui_smoke.mjs`, `clippy`, `fmt`) oraz test na żywo binarki release przeszły pomyślnie; `dist\data\server.toml` zachowany. Wcześniejsza uwaga dotycząca starszego procesu działającego na maszynie z uprawnieniami Administratora pozostaje w mocy jeśli serwer nie był jeszcze zrestartowany z nowego instalatora `dist\TablicaNauczyciel-Instalator.exe`.
 
 ## Co zostało na kolejną sesję
 - Po zamknięciu starego `TablicaNauczyciel.exe` i uruchomieniu `dist\TablicaNauczyciel-Instalator.exe` sprawdzić w logach połączenie `laptop_nto1ht6d` w hotspocie `172.20.10.0/28` (a w razie potrzeby zaktualizować agenta na komputerze ucznia `172.20.10.3`).

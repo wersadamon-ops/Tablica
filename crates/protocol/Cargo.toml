@@ -1,0 +1,25 @@
+[package]
+name = "tablica-protocol"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+rmp-serde = { workspace = true }
+bytes = { workspace = true }
+sha2 = { workspace = true }
+hmac = { workspace = true }
+hex = { workspace = true }
+rand = { workspace = true }
+subtle = { workspace = true }
+chrono = { workspace = true }
+flate2 = { workspace = true }
+image = { workspace = true }
+windows = { workspace = true }
+
+[dev-dependencies]
+ts-rs = { version = "10", features = ["serde-compat"] }

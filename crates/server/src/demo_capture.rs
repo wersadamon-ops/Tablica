@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Context};
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
-use tablica_shared::demo_codec::{
+use tablica_protocol::demo_codec::{
     encode_single_tile, pack_tile_batch, DemoTileStats, EncodedTile, CODEC_JPEG_TILE,
     DEMO_TILE_SIZE,
 };
@@ -850,8 +850,8 @@ fn tile_rect(col: usize, row: usize, canvas_w: u32, canvas_h: u32) -> (u32, u32,
 
 fn record_tile_stat(stats: &mut DemoTileStats, codec: u8) {
     match codec {
-        tablica_shared::demo_codec::CODEC_SOLID_RGB => stats.solid_tiles += 1,
-        tablica_shared::demo_codec::CODEC_ZLIB_SUB_RGB => stats.lossless_tiles += 1,
+        tablica_protocol::demo_codec::CODEC_SOLID_RGB => stats.solid_tiles += 1,
+        tablica_protocol::demo_codec::CODEC_ZLIB_SUB_RGB => stats.lossless_tiles += 1,
         _ => stats.jpeg_tiles += 1,
     }
 }
@@ -1028,7 +1028,7 @@ mod tests {
 
     #[test]
     fn tile_capturer_emits_keyframe_then_tiny_delta_and_refines_lossy_tiles() {
-        use tablica_shared::demo_codec::{
+        use tablica_protocol::demo_codec::{
             apply_tile_batch_to_bgra, parse_tile_batch_header, CODEC_JPEG_TILE,
         };
 
@@ -1116,7 +1116,7 @@ mod tests {
 
     #[test]
     fn tile_capturer_captures_live_desktop_when_session_allows_gdi() {
-        use tablica_shared::demo_codec::apply_tile_batch_to_bgra;
+        use tablica_protocol::demo_codec::apply_tile_batch_to_bgra;
 
         let mut cap = TeacherTileCapturer::new();
         if let Ok(step) = cap.capture_step(2560, true) {

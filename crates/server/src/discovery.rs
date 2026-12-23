@@ -4,9 +4,9 @@ use std::net::{Ipv4Addr, SocketAddr, UdpSocket as StdUdpSocket};
 #[cfg(target_os = "windows")]
 use std::os::windows::process::CommandExt;
 use std::process::Command;
-use tablica_shared::auth::now_epoch_ms;
-use tablica_shared::model::DiscoveryBeacon;
-use tablica_shared::PROTOCOL_VERSION;
+use tablica_protocol::auth::now_epoch_ms;
+use tablica_protocol::model::DiscoveryBeacon;
+use tablica_protocol::PROTOCOL_VERSION;
 use tokio::net::UdpSocket;
 use tokio::time::{interval, Duration};
 

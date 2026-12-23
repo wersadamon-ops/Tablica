@@ -1,7 +1,7 @@
 use super::*;
 
 #[derive(RustEmbed)]
-#[folder = "../../web-ui"]
+#[folder = "../../web/dist"]
 pub(super) struct WebAssets;
 
 pub(super) async fn static_handler(req: Request<Body>) -> Response {
@@ -19,6 +19,12 @@ pub(super) async fn static_handler(req: Request<Body>) -> Response {
         "index.html"
     } else if trimmed == "moderator" || trimmed == "moderator/" {
         "moderator.html"
+    } else if trimmed == "uczen"
+        || trimmed == "uczen/"
+        || trimmed == "pogotowie"
+        || trimmed == "pogotowie/"
+    {
+        "uczen.html"
     } else {
         trimmed
     };
@@ -43,9 +49,14 @@ fn asset_response(path: &str, bytes: Vec<u8>) -> Response {
     if let Ok(ct) = HeaderValue::from_str(mime.as_ref()) {
         resp.headers_mut().insert(header::CONTENT_TYPE, ct);
     }
+    let cache_control = if path.starts_with("assets/") {
+        "public, max-age=31536000, immutable"
+    } else {
+        "no-store, no-cache, must-revalidate"
+    };
     resp.headers_mut().insert(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store, no-cache, must-revalidate"),
+        HeaderValue::from_static(cache_control),
     );
     resp
 }

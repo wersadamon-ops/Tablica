@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light" />
+    <title>Wizualne Pogotowie — Panel Ucznia</title>
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+    <script type="module" src="/src/uczen/main.ts"></script>
+  </head>
+  <body>
+    <div class="aid-shell">
+      <header class="aid-header">
+        <div class="aid-brand">
+          <img src="/icon.svg" width="36" height="36" alt="" />
+          <div>
+            <h1>Wizualne Pogotowie</h1>
+            <p class="aid-subtitle">Kliknij problem, a pokażemy co nacisnąć i wskażemy miejsce na ekranie.</p>
+          </div>
+        </div>
+
+        <div class="aid-status-group">
+          <span id="aid-program-badge" class="aid-pill is-program">Program: Wszystkie</span>
+          <button
+            type="button"
+            id="btn-check-assistant"
+            class="aid-pill is-checking"
+            title="Sprawdź połączenie z lokalnym programem AsystentUcznia.exe (127.0.0.1:48123)"
+          >
+            <span class="aid-dot" aria-hidden="true"></span>
+            <span id="aid-assistant-status">Sprawdzanie Asystenta...</span>
+          </button>
+        </div>
+      </header>
+
+      <section class="aid-station-bar" aria-label="Identyfikacja stanowiska">
+        <label for="aid-station-name" class="aid-station-label">Twoje stanowisko lub imię (opcjonalnie):</label>
+        <input
+          type="text"
+          id="aid-station-name"
+          class="aid-station-input"
+          maxlength="48"
+          placeholder="np. Stanowisko 05 lub Jan K."
+          autocomplete="off"
+        />
+      </section>
+
+      <main class="aid-main">
+        <div id="aid-tiles-grid" class="aid-tiles-grid" role="list"></div>
+      </main>
+    </div>
+
+    <dialog id="aid-dialog" class="aid-dialog" aria-labelledby="aid-dialog-title">
+      <div class="aid-dialog-card">
+        <div class="aid-dialog-head">
+          <div>
+            <span id="aid-dialog-badge" class="aid-dialog-badge">Wskazówka</span>
+            <h2 id="aid-dialog-title">Instrukcja</h2>
+          </div>
+          <button type="button" id="btn-aid-close" class="aid-close-btn" aria-label="Zamknij okno">×</button>
+        </div>
+
+        <p id="aid-dialog-instruction" class="aid-dialog-instruction"></p>
+
+        <div id="aid-keyboard-wrap" class="aid-keyboard-wrap" aria-label="Podgląd klawiatury z podświetlonymi klawiszami"></div>
+
+        <p id="aid-assistant-hint" class="aid-assistant-hint" hidden></p>
+
+        <div class="aid-dialog-actions">
+          <button type="button" id="btn-aid-solved" class="aid-btn aid-btn-success">
+            Udało się!
+          </button>
+          <button type="button" id="btn-aid-expert" class="aid-btn aid-btn-expert" disabled>
+            Dalej nie działa – wołam Eksperta (6 s)
+          </button>
+        </div>
+      </div>
+    </dialog>
+
+    <div id="aid-toast-region" class="aid-toast-region" aria-live="polite"></div>
+  </body>
+</html>

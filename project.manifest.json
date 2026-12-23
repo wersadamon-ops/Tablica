@@ -1,0 +1,21 @@
+{
+  "name": "Tablica",
+  "version": "4.1.0",
+  "stack": ["Rust", "TypeScript", "Vite", "Win32"],
+  "modules": {
+    "protocol": "crates/protocol",
+    "agent": "crates/agent",
+    "server": "crates/server",
+    "web": "web",
+    "installer": "installer/build-release.ps1"
+  },
+  "commands": {
+    "webTypecheck": "cd web; npx tsc --noEmit",
+    "webBuild": "cd web; npm run build",
+    "e2eSmoke": "node tests/e2e_ui_smoke.mjs",
+    "rustFmt": "cargo fmt --all -- --check",
+    "rustClippy": "cargo clippy --workspace --all-targets -- -D warnings",
+    "rustTest": "cargo test --workspace",
+    "qaGate": "powershell -ExecutionPolicy Bypass -File scripts/qa-gate.ps1"
+  }
+}
