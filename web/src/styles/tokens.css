@@ -89,6 +89,18 @@
   --shadow-card-hover: 0 16px 34px -14px oklch(0.18 0.02 260 / 0.18), 0 2px 6px oklch(0.18 0.02 260 / 0.06);
   --shadow-pop: 0 18px 44px -12px oklch(0.18 0.02 260 / 0.2), 0 2px 8px oklch(0.18 0.02 260 / 0.06);
   --shadow-dialog: 0 28px 64px -16px oklch(0.14 0.025 260 / 0.28), 0 4px 14px oklch(0.14 0.025 260 / 0.08);
+
+  /* Z-index Scale */
+  --z-raised: 10;
+  --z-sticky: 30;
+  --z-header: 100;
+  --z-floating: 400;
+  --z-drawer: 480;
+  --z-popover: 620;
+  --z-modal-backdrop: 690;
+  --z-modal: 700;
+  --z-toast: 1200;
+  --z-top: 9999;
 }
 
 :root[data-theme="dark"],
@@ -240,7 +252,7 @@ body {
   position: fixed !important;
   inset-block-start: 10px;
   inset-inline-start: 10px;
-  z-index: 9999;
+  z-index: var(--z-top);
   width: auto !important;
   height: auto !important;
   padding: 10px 16px !important;

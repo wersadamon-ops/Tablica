@@ -17,7 +17,7 @@
 .v7-topbar {
   position: sticky;
   top: 0;
-  z-index: 400;
+  z-index: var(--z-floating);
   display: flex;
   flex-wrap: nowrap;
   align-items: center;
@@ -341,7 +341,7 @@
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-pop);
-  z-index: 600;
+  z-index: calc(var(--z-popover) - 20);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -459,7 +459,7 @@
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-pop);
-  z-index: 620;
+  z-index: var(--z-popover);
   display: flex;
   flex-direction: column;
   gap: 10px;

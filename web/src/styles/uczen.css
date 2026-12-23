@@ -418,7 +418,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 9999;
+  z-index: var(--z-top);
 }
 
 .aid-toast {

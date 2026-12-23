@@ -5,7 +5,7 @@
 .dock-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 690;
+  z-index: var(--z-modal-backdrop);
   background: var(--backdrop);
   backdrop-filter: blur(2px);
 }
@@ -16,7 +16,7 @@
   top: 0;
   bottom: 0;
   right: 0;
-  z-index: 700;
+  z-index: var(--z-modal);
   width: min(390px, 100vw);
   background: var(--surface);
   border-left: 1px solid var(--border);
@@ -629,7 +629,7 @@ dialog.modal-xl[open] {
   gap: 5px;
 }
 
-@media (max-width: 860px) {
+@media (max-width: 900px) {
   .focus-header {
     flex-wrap: wrap;
   }

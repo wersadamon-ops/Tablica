@@ -629,8 +629,8 @@ body {
 }
 
 .mod-revoked-hint {
-  color: var(--fg-muted) !important;
-  font-size: 13px !important;
+  color: var(--fg-muted);
+  font-size: 13px;
 }
 
 .mod-toast-region {
@@ -640,7 +640,7 @@ body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  z-index: 99;
+  z-index: var(--z-header);
 }
 
 .mod-toast {
@@ -660,7 +660,7 @@ body {
   background: var(--success);
 }
 
-@media (max-width: 920px) {
+@media (max-width: 900px) {
   .mod-layout {
     grid-template-columns: 1fr;
   }

@@ -123,7 +123,7 @@
   background: color-mix(in oklab, var(--accent) 14%, transparent);
   border-radius: 6px;
   pointer-events: none;
-  z-index: 30;
+  z-index: var(--z-sticky);
 }
 
 .stations-grid {
@@ -420,7 +420,7 @@
 }
 
 .station-card.is-menu-open {
-  z-index: 80;
+  z-index: var(--z-header);
 }
 
 .station-card.is-draggable {
@@ -787,7 +787,7 @@
   background: var(--surface-elevated);
   border: 1px solid var(--border);
   box-shadow: var(--shadow-pop);
-  z-index: 100;
+  z-index: var(--z-header);
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -848,7 +848,7 @@
   bottom: 20px;
   left: 50%;
   transform: translateX(-50%);
-  z-index: 480;
+  z-index: var(--z-drawer);
   display: flex;
   align-items: center;
   gap: 14px;
