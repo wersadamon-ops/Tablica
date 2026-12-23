@@ -4,14 +4,16 @@ Ostatnia aktualizacja: **2026-12-23**
 Pełne archiwum historii: [docs/archive/MEMORY_ARCHIVE.md](docs/archive/MEMORY_ARCHIVE.md)
 
 ## Aktualny stan
-- **Wersja:** `4.2.2` (`Cargo.toml` + `project.manifest.json`).
+- **Wersja:** `4.2.3` (`Cargo.toml` + `project.manifest.json`).
 - **Stos:** Rust (`crates/protocol`, `crates/agent`, `crates/server`, Win32) + TypeScript/Vite/Biome/Vitest (`web/`).
-- **Ostatnie wydanie (`v4.2.1`):** podgląd ekranu w wąskim oknie (`<= 340 px`), pole `screen_blanked: bool` w protokole, status „Ekran wygaszony” zamiast fałszywego `offline`, `SetThreadExecutionState` w usłudze agenta.
+- **Ostatnie wydanie (`v4.2.3`):** naprawa przycisku „Aktualizuj teraz” (`self_updater.rs`: timeout 15s, 3 próby retry na błędy sieci/5xx, blokada współbieżnego `applying` z resetem przy błędzie; `web/src/main.ts`: natychmiastowy feedback „Pobieranie...”, toast i debounce).
+- **Poprzednie wydanie (`v4.2.1`):** podgląd ekranu w wąskim oknie (`<= 340 px`), pole `screen_blanked: bool` w protokole, status „Ekran wygaszony” zamiast fałszywego `offline`, `SetThreadExecutionState` w usłudze agenta.
 - **Poprzednie kluczowe zmiany:**
   - `v4.2.0` / `v8.6`: Student Tactile AppBar Sidebar (`crates/agent/src/helper/student_sidebar.rs`, `tiny-skia = "0.11"`).
   - Refaktoryzacja jakości (4 etapy): Biome + Vitest w `qa-gate.ps1`, wspólny `icon_gen.rs`, podział testów integracyjnych i `teacher.css`, test kontraktu `crates/protocol/tests/ts_contract.rs`.
   - Optymalizacja środowiska AI (2026-12-23): `GEMINI.md` odchudzony, procedura release wydzielona do `.agents/skills/tablica-release/SKILL.md`, aktywny hook `.agents/hooks.json` (`tablica_check.js`).
   - Audyt jakości (2026-12-23): `0` `.unwrap()`/`.expect()` w kodzie produkcyjnym Rust (wszystkie 259 `.expect()` tylko w testach), migracja `web/biome.json` (usunięte `DEPRECATED`), `QA GATE: ALL PASS`.
+  - Sidebary (2026-12-23): ulepszony sidebar ucznia (`student_sidebar.rs` — wskaźnik aktywnego stanu, etykiety przycisków; `student_hud.rs` — przeniesienie `RegisterHotKey`/`UnregisterHotKey`/`KillTimer` na `sidebar_hwnd`, obsługa `WM_DPICHANGED` i `WM_HOTKEY`). Dodany natywny dokowany sidebar nauczyciela (`crates/server/src/teacher_sidebar.rs`, `tiny-skia`, AppBar `ABE_RIGHT`: Panel/online, Ręce, Blokada wszystkich, Demo, WWW, zwijanie) podpięty w `crates/server/src/main.rs` (flagi `--no-sidebar` / `TABLICA_NO_SIDEBAR`).
 
 ## Aktywne ustalenia i zgody
 - **Stała zgoda na release:** Po każdej nietrywialnej zmianie w `crates/` lub `web/` uruchamiaj pełny pipeline z `.agents/skills/tablica-release/SKILL.md` (`qa-gate.ps1` → `build-release.ps1` → `SHA256SUMS.txt` → `git push` → `gh release create` do `wersadamon-ops/Tablica-Releases` → czyszczenie starego procesu `TablicaNauczyciel.exe`).

@@ -108,18 +108,35 @@ fn backup_exe_path(current_exe: &Path) -> PathBuf {
 async fn fetch_releases() -> anyhow::Result<Vec<GitHubRelease>> {
     let current_ver = env!("CARGO_PKG_VERSION");
     let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(15))
         .user_agent(format!("TablicaNauczyciel/{current_ver}"))
         .build()?;
-    let release_json = client
-        .get(GITHUB_RELEASES_API_URL)
-        .send()
-        .await?
-        .error_for_status()?
-        .text()
-        .await?;
-    let releases: Vec<GitHubRelease> = serde_json::from_str(&release_json)?;
-    Ok(releases)
+    let backoffs = [Duration::from_secs(1), Duration::from_secs(2)];
+    let mut last_err: Option<anyhow::Error> = None;
+    for attempt in 0..=backoffs.len() {
+        match client.get(GITHUB_RELEASES_API_URL).send().await {
+            Ok(resp) => {
+                if resp.status().is_server_error() && attempt < backoffs.len() {
+                    last_err = Some(anyhow::anyhow!(
+                        "GitHub API zwróciło błąd {}",
+                        resp.status()
+                    ));
+                    tokio::time::sleep(backoffs[attempt]).await;
+                    continue;
+                }
+                let release_json = resp.error_for_status()?.text().await?;
+                let releases: Vec<GitHubRelease> = serde_json::from_str(&release_json)?;
+                return Ok(releases);
+            }
+            Err(err) => {
+                last_err = Some(err.into());
+                if attempt < backoffs.len() {
+                    tokio::time::sleep(backoffs[attempt]).await;
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| anyhow::anyhow!("Nie udało się pobrać listy wydań.")))
 }
 
 pub fn spawn_background_self_update_check(state: SharedState) {
@@ -179,9 +196,32 @@ pub async fn apply_self_update_or_rollback(
         anyhow::bail!("Self-update jest niedostępny w trybie deweloperskim cargo.");
     }
 
+    {
+        let mut guard = state.write().await;
+        if guard.self_update_status.applying {
+            anyhow::bail!("Aktualizacja jest już w toku.");
+        }
+        guard.self_update_status.applying = true;
+    }
+
+    match apply_self_update_inner(&state, &current_exe, target_tag, use_local_backup).await {
+        Ok(msg) => Ok(msg),
+        Err(err) => {
+            state.write().await.self_update_status.applying = false;
+            Err(err)
+        }
+    }
+}
+
+async fn apply_self_update_inner(
+    state: &SharedState,
+    current_exe: &Path,
+    target_tag: Option<String>,
+    use_local_backup: bool,
+) -> anyhow::Result<String> {
     let staged_exe = current_exe.with_extension("exe.new");
     let message = if use_local_backup {
-        let bak = backup_exe_path(&current_exe);
+        let bak = backup_exe_path(current_exe);
         if !bak.exists() {
             anyhow::bail!("Brak lokalnej kopii zapasowej TablicaNauczyciel.exe.bak.");
         }
@@ -262,7 +302,7 @@ pub async fn apply_self_update_or_rollback(
     };
 
     let script_path = std::env::temp_dir().join("tablica-teacher-self-update.cmd");
-    let script = build_teacher_swap_cmd(&current_exe, &staged_exe);
+    let script = build_teacher_swap_cmd(current_exe, &staged_exe);
     tokio::fs::write(&script_path, script.as_bytes()).await?;
 
     let mut cmd = std::process::Command::new("cmd.exe");
@@ -274,11 +314,7 @@ pub async fn apply_self_update_or_rollback(
     }
     cmd.spawn()?;
 
-    let shutdown_tx = {
-        let mut guard = state.write().await;
-        guard.self_update_status.applying = true;
-        guard.shutdown_tx.clone()
-    };
+    let shutdown_tx = state.read().await.shutdown_tx.clone();
     if let Some(tx) = shutdown_tx {
         tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(400)).await;

@@ -1892,7 +1892,7 @@ dependencies = [
 
 [[package]]
 name = "tablica-agent"
-version = "4.2.2"
+version = "4.2.3"
 dependencies = [
  "anyhow",
  "bytes",
@@ -1924,7 +1924,7 @@ dependencies = [
 
 [[package]]
 name = "tablica-protocol"
-version = "4.2.2"
+version = "4.2.3"
 dependencies = [
  "bytes",
  "chrono",
@@ -1945,7 +1945,7 @@ dependencies = [
 
 [[package]]
 name = "tablica-server"
-version = "4.2.2"
+version = "4.2.3"
 dependencies = [
  "anyhow",
  "axum",
@@ -1967,6 +1967,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tablica-protocol",
+ "tiny-skia",
  "tokio",
  "tokio-rustls",
  "toml",

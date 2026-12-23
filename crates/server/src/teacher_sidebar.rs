@@ -1,0 +1,990 @@
+//! Natywny dokowany pasek boczny nauczyciela (Windows AppBar `ABE_RIGHT`)
+//! w stylu Japanese Tactile UI z wektorowym renderowaniem `tiny-skia`.
+//!
+//! Pasek rezerwuje obszar roboczy przez `SHAppBarMessage`, dzięki czemu
+//! zmaksymalizowane okna kończą się równo na jego krawędzi.
+
+use anyhow::{anyhow, Result};
+use std::ffi::c_void;
+use std::sync::atomic::{AtomicIsize, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use tiny_skia::{
+    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder,
+    Pixmap, Point, Rect as SkRect, Shader, SpreadMode, Stroke, Transform,
+};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject,
+    DrawTextW, EndPaint, InvalidateRect, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HDC, HFONT,
+    HGDIOBJ, PAINTSTRUCT, SRCCOPY, TRANSPARENT,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT};
+use windows::Win32::UI::Shell::{
+    SHAppBarMessage, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetMessageW,
+    GetSystemMetrics, LoadCursorW, PostMessageW, PostQuitMessage, RegisterClassExW, SetCursor,
+    SetWindowPos, ShowWindow, TranslateMessage, HWND_TOPMOST, IDC_ARROW, IDC_HAND, MSG,
+    SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WM_CLOSE,
+    WM_DESTROY, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_SETCURSOR, WNDCLASSEXW,
+    WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+};
+
+pub const WM_APP_APPBAR_CB: u32 = 0x8041;
+pub const WM_APP_TEACHER_SIDEBAR_SYNC: u32 = 0x8042;
+const WM_MOUSELEAVE_MSG: u32 = 0x02A3;
+const ABN_POSCHANGED_CODE: usize = 0x0000_0001;
+const ABN_FULLSCREENAPP_CODE: usize = 0x0000_0002;
+
+pub const SIDEBAR_WIDTH_EXPANDED: i32 = 68;
+pub const SIDEBAR_WIDTH_COLLAPSED: i32 = 16;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TeacherSidebarSlotId {
+    OpenPanel,
+    HandsQueue,
+    LockAll,
+    Demo,
+    OpenBrowser,
+    ToggleCollapse,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct TeacherSidebarSnapshot {
+    pub dark_mode: bool,
+    pub collapsed: bool,
+    pub hovered_slot: Option<TeacherSidebarSlotId>,
+    pub online_count: usize,
+    pub raised_hands_count: usize,
+    pub all_locked: bool,
+    pub demo_active: bool,
+}
+
+pub struct TeacherSidebarCallbacks {
+    pub open_app_window: Arc<dyn Fn() + Send + Sync>,
+    pub open_browser_tab: Arc<dyn Fn() + Send + Sync>,
+    pub toggle_lock_all: Arc<dyn Fn() + Send + Sync>,
+}
+
+struct SharedTeacherSidebar {
+    snap: Mutex<TeacherSidebarSnapshot>,
+    callbacks: TeacherSidebarCallbacks,
+    hwnd: AtomicIsize,
+}
+
+static GLOBAL_TEACHER_SIDEBAR: OnceLock<Arc<SharedTeacherSidebar>> = OnceLock::new();
+
+pub struct TeacherSidebarHandle {
+    shared: Arc<SharedTeacherSidebar>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl TeacherSidebarHandle {
+    pub fn start(
+        initial: TeacherSidebarSnapshot,
+        callbacks: TeacherSidebarCallbacks,
+    ) -> Result<Self> {
+        let shared = Arc::new(SharedTeacherSidebar {
+            snap: Mutex::new(initial),
+            callbacks,
+            hwnd: AtomicIsize::new(0),
+        });
+        let _ = GLOBAL_TEACHER_SIDEBAR.set(Arc::clone(&shared));
+
+        let thread_shared = Arc::clone(&shared);
+        let (ready_tx, ready_rx) = mpsc::sync_channel::<Result<()>>(1);
+        let thread = std::thread::Builder::new()
+            .name("tablica-teacher-sidebar".to_string())
+            .spawn(move || run_sidebar_thread(thread_shared, ready_tx))
+            .map_err(|err| anyhow!("Nie udało się uruchomić wątku sidebara nauczyciela: {err}"))?;
+
+        match ready_rx.recv() {
+            Ok(Ok(())) => Ok(Self {
+                shared,
+                thread: Some(thread),
+            }),
+            Ok(Err(err)) => {
+                let _ = thread.join();
+                Err(err)
+            }
+            Err(_) => {
+                let _ = thread.join();
+                Err(anyhow!(
+                    "Wątek sidebara nauczyciela zakończył się przed inicjalizacją"
+                ))
+            }
+        }
+    }
+
+    pub fn update_snapshot(&self, next: TeacherSidebarSnapshot) {
+        if let Ok(mut g) = self.shared.snap.lock() {
+            g.dark_mode = next.dark_mode;
+            g.online_count = next.online_count;
+            g.raised_hands_count = next.raised_hands_count;
+            g.all_locked = next.all_locked;
+            g.demo_active = next.demo_active;
+        }
+        let raw = self.shared.hwnd.load(Ordering::Acquire);
+        if raw != 0 {
+            let hwnd = HWND(raw as *mut c_void);
+            unsafe {
+                let _ = PostMessageW(hwnd, WM_APP_TEACHER_SIDEBAR_SYNC, WPARAM(0), LPARAM(0));
+            }
+        }
+    }
+
+    pub fn shutdown(&mut self) {
+        let raw = self.shared.hwnd.swap(0, Ordering::AcqRel);
+        if raw != 0 {
+            let hwnd = HWND(raw as *mut c_void);
+            unsafe {
+                let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+            }
+        }
+        if let Some(join) = self.thread.take() {
+            let _ = join.join();
+        }
+    }
+}
+
+impl Drop for TeacherSidebarHandle {
+    fn drop(&mut self) {
+        self.shutdown();
+    }
+}
+
+pub fn slot_label(id: TeacherSidebarSlotId) -> Option<&'static str> {
+    match id {
+        TeacherSidebarSlotId::OpenPanel => Some("Panel"),
+        TeacherSidebarSlotId::HandsQueue => Some("Ręce"),
+        TeacherSidebarSlotId::LockAll => Some("Blokada"),
+        TeacherSidebarSlotId::Demo => Some("Demo"),
+        TeacherSidebarSlotId::OpenBrowser => Some("WWW"),
+        TeacherSidebarSlotId::ToggleCollapse => None,
+    }
+}
+
+pub fn compute_sidebar_slots(
+    height: i32,
+    width: i32,
+    snap: &TeacherSidebarSnapshot,
+) -> Vec<(TeacherSidebarSlotId, RECT)> {
+    let mut slots = Vec::new();
+    let w = width.max(12);
+    let h = height.max(120);
+
+    if snap.collapsed {
+        slots.push((
+            TeacherSidebarSlotId::ToggleCollapse,
+            RECT {
+                left: 0,
+                top: 0,
+                right: w,
+                bottom: h,
+            },
+        ));
+        return slots;
+    }
+
+    let cx = w / 2;
+    let gap = 10;
+    let btn_s = 52.min(w - 12);
+    let mut top_y = 12;
+
+    for id in [
+        TeacherSidebarSlotId::OpenPanel,
+        TeacherSidebarSlotId::HandsQueue,
+        TeacherSidebarSlotId::LockAll,
+        TeacherSidebarSlotId::Demo,
+    ] {
+        slots.push((
+            id,
+            RECT {
+                left: cx - btn_s / 2,
+                top: top_y,
+                right: cx + btn_s / 2,
+                bottom: top_y + btn_s,
+            },
+        ));
+        top_y += btn_s + gap;
+    }
+
+    let mut bot_y = h - 10;
+    let toggle_h = 28;
+    let toggle_w = 40.min(w - 16);
+    slots.push((
+        TeacherSidebarSlotId::ToggleCollapse,
+        RECT {
+            left: cx - toggle_w / 2,
+            top: bot_y - toggle_h,
+            right: cx + toggle_w / 2,
+            bottom: bot_y,
+        },
+    ));
+    bot_y -= toggle_h + gap;
+
+    slots.push((
+        TeacherSidebarSlotId::OpenBrowser,
+        RECT {
+            left: cx - btn_s / 2,
+            top: bot_y - btn_s,
+            right: cx + btn_s / 2,
+            bottom: bot_y,
+        },
+    ));
+
+    slots
+}
+
+pub fn hit_test_slot(
+    slots: &[(TeacherSidebarSlotId, RECT)],
+    x: i32,
+    y: i32,
+) -> Option<TeacherSidebarSlotId> {
+    slots
+        .iter()
+        .find(|(_, rc)| x >= rc.left && x <= rc.right && y >= rc.top && y <= rc.bottom)
+        .map(|(id, _)| *id)
+}
+
+fn rgba_u8(r: u8, g: u8, b: u8, a: u8) -> Color {
+    Color::from_rgba8(r, g, b, a)
+}
+
+fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    let rad = r.min(w * 0.5).min(h * 0.5).max(0.0);
+    let k = 0.552_284_8 * rad;
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + rad, y);
+    pb.line_to(x + w - rad, y);
+    pb.cubic_to(x + w - rad + k, y, x + w, y + rad - k, x + w, y + rad);
+    pb.line_to(x + w, y + h - rad);
+    pb.cubic_to(
+        x + w,
+        y + h - rad + k,
+        x + w - rad + k,
+        y + h,
+        x + w - rad,
+        y + h,
+    );
+    pb.line_to(x + rad, y + h);
+    pb.cubic_to(x + rad - k, y + h, x, y + h - rad + k, x, y + h - rad);
+    pb.line_to(x, y + rad);
+    pb.cubic_to(x, y + rad - k, x + rad - k, y, x + rad, y);
+    pb.close();
+    pb.finish()
+}
+
+fn fill_round_rect(pixmap: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) {
+    if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+        let mut paint = Paint::default();
+        paint.set_color(color);
+        paint.anti_alias = true;
+        pixmap.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stroke_round_rect(
+    pixmap: &mut Pixmap,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    r: f32,
+    stroke_w: f32,
+    shader: Shader,
+) {
+    if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+        let paint = Paint {
+            shader,
+            anti_alias: true,
+            ..Default::default()
+        };
+        let stroke = Stroke {
+            width: stroke_w,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    }
+}
+
+fn draw_active_indicator(pixmap: &mut Pixmap, rc: &RECT, color: Color) {
+    let h = ((rc.bottom - rc.top) as f32 * 0.56).clamp(16.0, 32.0);
+    let y = (rc.top + rc.bottom) as f32 * 0.5 - h * 0.5;
+    fill_round_rect(pixmap, 1.5, y, 3.5, h, 2.0, color);
+}
+
+fn draw_tile(
+    pixmap: &mut Pixmap,
+    rc: &RECT,
+    dark: bool,
+    hovered: bool,
+    accent: Option<(Color, Color)>,
+) {
+    let x = rc.left as f32;
+    let y = rc.top as f32;
+    let w = (rc.right - rc.left) as f32;
+    let h = (rc.bottom - rc.top) as f32;
+    if let Some((c0, c1)) = accent {
+        if let Some(shader) = LinearGradient::new(
+            Point::from_xy(x, y),
+            Point::from_xy(x + w, y + h),
+            vec![GradientStop::new(0.0, c0), GradientStop::new(1.0, c1)],
+            SpreadMode::Pad,
+            Transform::identity(),
+        ) {
+            if let Some(path) = rounded_rect_path(x, y, w, h, 14.0) {
+                let paint = Paint {
+                    shader,
+                    anti_alias: true,
+                    ..Default::default()
+                };
+                pixmap.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
+    } else {
+        let bg = if hovered {
+            if dark {
+                rgba_u8(46, 55, 72, 255)
+            } else {
+                rgba_u8(239, 246, 255, 255)
+            }
+        } else if dark {
+            rgba_u8(30, 35, 45, 255)
+        } else {
+            rgba_u8(255, 255, 255, 255)
+        };
+        fill_round_rect(pixmap, x, y, w, h, 14.0, bg);
+        let border = if hovered {
+            rgba_u8(37, 99, 235, 255)
+        } else if dark {
+            rgba_u8(51, 65, 85, 255)
+        } else {
+            rgba_u8(226, 232, 240, 255)
+        };
+        stroke_round_rect(pixmap, x, y, w, h, 14.0, 1.5, Shader::SolidColor(border));
+    }
+}
+
+pub fn render_teacher_sidebar_pixmap(
+    width: u32,
+    height: u32,
+    snap: &TeacherSidebarSnapshot,
+) -> Option<Pixmap> {
+    let w = width.max(12);
+    let h = height.max(120);
+    let mut pixmap = Pixmap::new(w, h)?;
+
+    pixmap.fill(if snap.dark_mode {
+        rgba_u8(18, 21, 28, 255)
+    } else {
+        rgba_u8(246, 248, 252, 255)
+    });
+
+    if let Some(sep) = SkRect::from_xywh(0.0, 0.0, 1.0, h as f32) {
+        let mut paint = Paint::default();
+        paint.set_color(if snap.dark_mode {
+            rgba_u8(38, 44, 58, 255)
+        } else {
+            rgba_u8(226, 232, 240, 255)
+        });
+        pixmap.fill_rect(sep, &paint, Transform::identity(), None);
+    }
+
+    let slots = compute_sidebar_slots(h as i32, w as i32, snap);
+    for (id, rc) in slots {
+        let hovered = snap.hovered_slot == Some(id);
+        match id {
+            TeacherSidebarSlotId::OpenPanel => {
+                draw_tile(
+                    &mut pixmap,
+                    &rc,
+                    snap.dark_mode,
+                    hovered,
+                    Some((rgba_u8(37, 99, 235, 255), rgba_u8(79, 70, 229, 255))),
+                );
+            }
+            TeacherSidebarSlotId::HandsQueue => {
+                let accent = (snap.raised_hands_count > 0)
+                    .then_some((rgba_u8(255, 107, 74, 255), rgba_u8(245, 158, 11, 255)));
+                draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, accent);
+                if snap.raised_hands_count > 0 {
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(245, 158, 11, 255));
+                }
+            }
+            TeacherSidebarSlotId::LockAll => {
+                let accent = snap
+                    .all_locked
+                    .then_some((rgba_u8(220, 38, 38, 255), rgba_u8(239, 68, 68, 255)));
+                draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, accent);
+                if snap.all_locked {
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(239, 68, 68, 255));
+                }
+            }
+            TeacherSidebarSlotId::Demo => {
+                let accent = snap
+                    .demo_active
+                    .then_some((rgba_u8(16, 185, 129, 255), rgba_u8(5, 150, 105, 255)));
+                draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, accent);
+                if snap.demo_active {
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(16, 185, 129, 255));
+                }
+            }
+            TeacherSidebarSlotId::OpenBrowser => {
+                draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, None);
+            }
+            TeacherSidebarSlotId::ToggleCollapse => {
+                let col = if hovered {
+                    rgba_u8(37, 99, 235, 255)
+                } else {
+                    rgba_u8(100, 116, 139, 255)
+                };
+                let cx = (rc.left + rc.right) as f32 * 0.5;
+                let cy = (rc.top + rc.bottom) as f32 * 0.5;
+                let dir = if snap.collapsed { -1.0 } else { 1.0 };
+                let mut pb = PathBuilder::new();
+                pb.move_to(cx - 3.0 * dir, cy - 5.0);
+                pb.line_to(cx + 3.0 * dir, cy);
+                pb.line_to(cx - 3.0 * dir, cy + 5.0);
+                if let Some(path) = pb.finish() {
+                    let mut paint = Paint::default();
+                    paint.set_color(col);
+                    paint.anti_alias = true;
+                    let stroke = Stroke {
+                        width: 2.2,
+                        line_cap: LineCap::Round,
+                        line_join: LineJoin::Round,
+                        ..Default::default()
+                    };
+                    pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+                }
+            }
+        }
+    }
+
+    Some(pixmap)
+}
+
+unsafe fn make_font(height: i32, weight: i32) -> HFONT {
+    let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
+    CreateFontW(
+        height,
+        0,
+        0,
+        0,
+        weight,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        PCWSTR(face.as_ptr()),
+    )
+}
+
+unsafe fn paint_teacher_sidebar_hdc(
+    target_hdc: HDC,
+    width: i32,
+    height: i32,
+    snap: &TeacherSidebarSnapshot,
+) {
+    let Some(pixmap) =
+        render_teacher_sidebar_pixmap(width.max(12) as u32, height.max(120) as u32, snap)
+    else {
+        return;
+    };
+    let w = pixmap.width() as i32;
+    let h = pixmap.height() as i32;
+    let mem_dc = CreateCompatibleDC(target_hdc);
+    if mem_dc.is_invalid() {
+        return;
+    }
+
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits_ptr: *mut c_void = std::ptr::null_mut();
+    let Ok(dib) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0) else {
+        let _ = DeleteDC(mem_dc);
+        return;
+    };
+    if bits_ptr.is_null() {
+        let _ = DeleteObject(HGDIOBJ(dib.0));
+        let _ = DeleteDC(mem_dc);
+        return;
+    }
+
+    let src = pixmap.data();
+    let dst = std::slice::from_raw_parts_mut(bits_ptr.cast::<u8>(), src.len());
+    for (s, d) in src
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0.iter_mut())
+    {
+        d[0] = s[2];
+        d[1] = s[1];
+        d[2] = s[0];
+        d[3] = s[3];
+    }
+
+    let old_bmp = SelectObject(mem_dc, HGDIOBJ(dib.0));
+    let _ = SetBkMode(mem_dc, TRANSPARENT);
+    let f_val = make_font(16, 700);
+    let f_lbl = make_font(11, 600);
+
+    if !snap.collapsed {
+        let text_primary = if snap.dark_mode {
+            COLORREF(0x00FC_FAF8)
+        } else {
+            COLORREF(0x002A_170F)
+        };
+        let text_white = COLORREF(0x00FF_FFFF);
+        for (id, rc) in compute_sidebar_slots(h, w, snap) {
+            let (value, is_light_text) = match id {
+                TeacherSidebarSlotId::OpenPanel => (snap.online_count.to_string(), true),
+                TeacherSidebarSlotId::HandsQueue => (
+                    snap.raised_hands_count.to_string(),
+                    snap.raised_hands_count > 0,
+                ),
+                TeacherSidebarSlotId::LockAll => (
+                    if snap.all_locked { "ON" } else { "OFF" }.to_string(),
+                    snap.all_locked,
+                ),
+                TeacherSidebarSlotId::Demo => (
+                    if snap.demo_active { "LIVE" } else { "—" }.to_string(),
+                    snap.demo_active,
+                ),
+                TeacherSidebarSlotId::OpenBrowser => ("↗".to_string(), false),
+                TeacherSidebarSlotId::ToggleCollapse => continue,
+            };
+            let color = if is_light_text {
+                text_white
+            } else {
+                text_primary
+            };
+            SetTextColor(mem_dc, color);
+            let old_f = SelectObject(mem_dc, HGDIOBJ(f_val.0));
+            let mut v_rc = RECT {
+                left: rc.left,
+                top: rc.top + 4,
+                right: rc.right,
+                bottom: rc.bottom - 14,
+            };
+            let mut v_buf: Vec<u16> = value.encode_utf16().collect();
+            DrawTextW(
+                mem_dc,
+                &mut v_buf,
+                &mut v_rc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            SelectObject(mem_dc, HGDIOBJ(f_lbl.0));
+            if let Some(lbl) = slot_label(id) {
+                let mut l_rc = RECT {
+                    left: rc.left,
+                    top: rc.bottom - 18,
+                    right: rc.right,
+                    bottom: rc.bottom - 2,
+                };
+                let mut l_buf: Vec<u16> = lbl.encode_utf16().collect();
+                DrawTextW(
+                    mem_dc,
+                    &mut l_buf,
+                    &mut l_rc,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
+            SelectObject(mem_dc, old_f);
+        }
+    }
+
+    let _ = DeleteObject(HGDIOBJ(f_val.0));
+    let _ = DeleteObject(HGDIOBJ(f_lbl.0));
+    let _ = BitBlt(target_hdc, 0, 0, w, h, mem_dc, 0, 0, SRCCOPY);
+    SelectObject(mem_dc, old_bmp);
+    let _ = DeleteObject(HGDIOBJ(dib.0));
+    let _ = DeleteDC(mem_dc);
+}
+
+fn register_appbar(hwnd: HWND, width: i32) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let mut abd = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        hWnd: hwnd,
+        uCallbackMessage: WM_APP_APPBAR_CB,
+        uEdge: ABE_RIGHT,
+        ..Default::default()
+    };
+    unsafe {
+        SHAppBarMessage(ABM_NEW, &mut abd);
+    }
+    position_appbar(hwnd, width);
+}
+
+fn position_appbar(hwnd: HWND, width: i32) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    unsafe {
+        let sw = GetSystemMetrics(SM_CXSCREEN).max(640);
+        let sh = GetSystemMetrics(SM_CYSCREEN).max(480);
+        let w = width.clamp(12, sw / 4);
+        let mut abd = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            uEdge: ABE_RIGHT,
+            rc: RECT {
+                left: sw - w,
+                top: 0,
+                right: sw,
+                bottom: sh,
+            },
+            ..Default::default()
+        };
+        SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+        abd.rc.left = abd.rc.right - w;
+        SHAppBarMessage(ABM_SETPOS, &mut abd);
+        let final_h = (abd.rc.bottom - abd.rc.top).max(120);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            abd.rc.left,
+            abd.rc.top,
+            w,
+            final_h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+fn unregister_appbar(hwnd: HWND) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let mut abd = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        hWnd: hwnd,
+        ..Default::default()
+    };
+    unsafe {
+        SHAppBarMessage(ABM_REMOVE, &mut abd);
+    }
+}
+
+fn run_sidebar_thread(shared: Arc<SharedTeacherSidebar>, ready_tx: mpsc::SyncSender<Result<()>>) {
+    let class_name: Vec<u16> = "TablicaTeacherSidebar\0".encode_utf16().collect();
+    let title: Vec<u16> = "Tablica Nauczyciel Sidebar\0".encode_utf16().collect();
+    let hwnd = unsafe {
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(teacher_sidebar_wnd_proc),
+            hInstance: HINSTANCE::default(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: PCWSTR(class_name.as_ptr()),
+            ..Default::default()
+        };
+        let _ = RegisterClassExW(&wc);
+        let sw = GetSystemMetrics(SM_CXSCREEN).max(640);
+        let sh = GetSystemMetrics(SM_CYSCREEN).max(480);
+        match CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            WS_POPUP | WS_CLIPCHILDREN,
+            sw - SIDEBAR_WIDTH_EXPANDED,
+            0,
+            SIDEBAR_WIDTH_EXPANDED,
+            sh,
+            None,
+            None,
+            None,
+            None,
+        ) {
+            Ok(h) if !h.is_invalid() => h,
+            Ok(_) => {
+                let _ = ready_tx.send(Err(anyhow!("Nieprawidłowy uchwyt okna sidebara")));
+                return;
+            }
+            Err(err) => {
+                let _ = ready_tx.send(Err(anyhow!("Błąd tworzenia sidebara: {err}")));
+                return;
+            }
+        }
+    };
+
+    shared.hwnd.store(hwnd.0 as isize, Ordering::Release);
+    register_appbar(hwnd, SIDEBAR_WIDTH_EXPANDED);
+    let _ = ready_tx.send(Ok(()));
+
+    let mut msg = MSG::default();
+    unsafe {
+        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    shared.hwnd.store(0, Ordering::Release);
+}
+
+unsafe extern "system" fn teacher_sidebar_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    match msg {
+        WM_APP_TEACHER_SIDEBAR_SYNC => {
+            let _ = InvalidateRect(hwnd, None, false);
+            LRESULT(0)
+        }
+        WM_APP_APPBAR_CB => {
+            match wparam.0 {
+                ABN_FULLSCREENAPP_CODE => {
+                    if lparam.0 != 0 {
+                        let _ = ShowWindow(hwnd, SW_HIDE);
+                    } else {
+                        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                    }
+                }
+                ABN_POSCHANGED_CODE => {
+                    let collapsed = GLOBAL_TEACHER_SIDEBAR
+                        .get()
+                        .and_then(|s| s.snap.lock().ok().map(|g| g.collapsed))
+                        .unwrap_or(false);
+                    let w = if collapsed {
+                        SIDEBAR_WIDTH_COLLAPSED
+                    } else {
+                        SIDEBAR_WIDTH_EXPANDED
+                    };
+                    position_appbar(hwnd, w);
+                }
+                _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        WM_MOUSEMOVE => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rc);
+            if let Some(shared) = GLOBAL_TEACHER_SIDEBAR.get() {
+                let mut changed = false;
+                if let Ok(mut g) = shared.snap.lock() {
+                    let slots = compute_sidebar_slots(rc.bottom - rc.top, rc.right - rc.left, &g);
+                    let next = hit_test_slot(&slots, x, y);
+                    if g.hovered_slot != next {
+                        g.hovered_slot = next;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let _ = InvalidateRect(hwnd, None, false);
+                }
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                let _ = TrackMouseEvent(&mut tme);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE_MSG => {
+            if let Some(shared) = GLOBAL_TEACHER_SIDEBAR.get() {
+                if let Ok(mut g) = shared.snap.lock() {
+                    if g.hovered_slot.is_some() {
+                        g.hovered_slot = None;
+                        let _ = InvalidateRect(hwnd, None, false);
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_SETCURSOR => {
+            if let Some(shared) = GLOBAL_TEACHER_SIDEBAR.get() {
+                let hover = shared
+                    .snap
+                    .lock()
+                    .ok()
+                    .and_then(|g| g.hovered_slot)
+                    .is_some();
+                if let Ok(cur) = LoadCursorW(None, if hover { IDC_HAND } else { IDC_ARROW }) {
+                    let _ = SetCursor(cur);
+                    return LRESULT(1);
+                }
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_LBUTTONDOWN => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rc);
+            if let Some(shared) = GLOBAL_TEACHER_SIDEBAR.get() {
+                let slot = shared.snap.lock().ok().and_then(|g| {
+                    let slots = compute_sidebar_slots(rc.bottom - rc.top, rc.right - rc.left, &g);
+                    hit_test_slot(&slots, x, y)
+                });
+                if let Some(id) = slot {
+                    match id {
+                        TeacherSidebarSlotId::OpenPanel
+                        | TeacherSidebarSlotId::HandsQueue
+                        | TeacherSidebarSlotId::Demo => (shared.callbacks.open_app_window)(),
+                        TeacherSidebarSlotId::OpenBrowser => (shared.callbacks.open_browser_tab)(),
+                        TeacherSidebarSlotId::LockAll => (shared.callbacks.toggle_lock_all)(),
+                        TeacherSidebarSlotId::ToggleCollapse => {
+                            let collapsed = shared
+                                .snap
+                                .lock()
+                                .ok()
+                                .map(|mut g| {
+                                    g.collapsed = !g.collapsed;
+                                    g.collapsed
+                                })
+                                .unwrap_or(false);
+                            let w = if collapsed {
+                                SIDEBAR_WIDTH_COLLAPSED
+                            } else {
+                                SIDEBAR_WIDTH_EXPANDED
+                            };
+                            position_appbar(hwnd, w);
+                            let _ = InvalidateRect(hwnd, None, false);
+                        }
+                    }
+                }
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            if !hdc.is_invalid() {
+                let mut rc = RECT::default();
+                let _ = GetClientRect(hwnd, &mut rc);
+                if let Some(shared) = GLOBAL_TEACHER_SIDEBAR.get() {
+                    if let Ok(g) = shared.snap.lock() {
+                        paint_teacher_sidebar_hdc(hdc, rc.right - rc.left, rc.bottom - rc.top, &g);
+                    }
+                }
+            }
+            let _ = EndPaint(hwnd, &ps);
+            LRESULT(0)
+        }
+        WM_CLOSE => {
+            let _ = DestroyWindow(hwnd);
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            unregister_appbar(hwnd);
+            PostQuitMessage(0);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_snap(collapsed: bool) -> TeacherSidebarSnapshot {
+        TeacherSidebarSnapshot {
+            dark_mode: false,
+            collapsed,
+            online_count: 12,
+            raised_hands_count: 2,
+            all_locked: false,
+            demo_active: true,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn compute_teacher_sidebar_slots_expanded_and_collapsed() {
+        let collapsed = compute_sidebar_slots(768, 16, &sample_snap(true));
+        assert_eq!(collapsed.len(), 1);
+        assert_eq!(collapsed[0].0, TeacherSidebarSlotId::ToggleCollapse);
+
+        let slots = compute_sidebar_slots(768, 68, &sample_snap(false));
+        assert_eq!(slots.len(), 6);
+        for (_, rc) in &slots {
+            assert!(rc.left >= 0 && rc.right <= 68);
+            assert!(rc.top >= 0 && rc.bottom <= 768);
+            assert!(rc.right > rc.left && rc.bottom > rc.top);
+        }
+        for i in 0..slots.len() {
+            for j in (i + 1)..slots.len() {
+                let a = slots[i].1;
+                let b = slots[j].1;
+                let overlap =
+                    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+                assert!(
+                    !overlap,
+                    "Nakładające się sloty: {:?}",
+                    (slots[i].0, slots[j].0)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hit_test_teacher_sidebar_matches_lock_all() {
+        let slots = compute_sidebar_slots(768, 68, &sample_snap(false));
+        let (_, rc) = slots
+            .iter()
+            .find(|(id, _)| *id == TeacherSidebarSlotId::LockAll)
+            .expect("LockAll slot");
+        assert_eq!(
+            hit_test_slot(&slots, (rc.left + rc.right) / 2, (rc.top + rc.bottom) / 2),
+            Some(TeacherSidebarSlotId::LockAll)
+        );
+        assert_eq!(hit_test_slot(&slots, 1, 1), None);
+    }
+
+    #[test]
+    fn render_teacher_sidebar_pixmap_non_empty() {
+        for dark in [false, true] {
+            let mut snap = sample_snap(false);
+            snap.dark_mode = dark;
+            snap.hovered_slot = Some(TeacherSidebarSlotId::LockAll);
+            let pm = render_teacher_sidebar_pixmap(68, 768, &snap).expect("pixmap");
+            assert_eq!(pm.width(), 68);
+            assert_eq!(pm.height(), 768);
+            assert!(pm.data().iter().any(|&b| b != 0));
+        }
+    }
+}

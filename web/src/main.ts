@@ -1813,10 +1813,26 @@ async function init(): Promise<void> {
     syncCalmModeUI();
   });
 
+  let selfUpdateInFlight = false;
   const applySelfUpdate = async (payload: {
     tag?: string;
     use_backup?: boolean;
   }): Promise<void> => {
+    if (selfUpdateInFlight) return;
+    selfUpdateInFlight = true;
+    const origNowText = els.btnSelfUpdateNow?.textContent ?? 'Aktualizuj teraz';
+    if (els.btnSelfUpdateNow) {
+      els.btnSelfUpdateNow.disabled = true;
+      els.btnSelfUpdateNow.textContent = 'Pobieranie...';
+    }
+    if (els.btnSelfUpdateInstallVersion) els.btnSelfUpdateInstallVersion.disabled = true;
+    if (els.btnSelfUpdateRollbackBak) els.btnSelfUpdateRollbackBak.disabled = true;
+    showToast(
+      payload.use_backup
+        ? 'Przywracanie kopii zapasowej...'
+        : 'Pobieranie aktualizacji z GitHub...',
+      'info',
+    );
     try {
       const resp = await apiPost<{ ok: boolean; message?: string }>(
         '/api/self-update/apply',
@@ -1825,6 +1841,13 @@ async function init(): Promise<void> {
       showToast(resp.message || 'Trwa aktualizacja i restart aplikacji...', 'info');
       if (els.selfUpdateBanner) els.selfUpdateBanner.hidden = true;
     } catch (err) {
+      selfUpdateInFlight = false;
+      if (els.btnSelfUpdateNow) {
+        els.btnSelfUpdateNow.disabled = false;
+        els.btnSelfUpdateNow.textContent = origNowText;
+      }
+      if (els.btnSelfUpdateInstallVersion) els.btnSelfUpdateInstallVersion.disabled = false;
+      if (els.btnSelfUpdateRollbackBak) els.btnSelfUpdateRollbackBak.disabled = false;
       showToast(`Nie udało się zaktualizować: ${getErrorMessage(err)}`, 'error');
     }
   };
