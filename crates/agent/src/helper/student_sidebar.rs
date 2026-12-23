@@ -782,6 +782,25 @@ fn draw_vector_icon(
     }
 }
 
+/// Rysuje pionowy wskaźnik aktywnego stanu przy lewej krawędzi paska.
+fn draw_active_indicator(pixmap: &mut Pixmap, rc: &RECT, color: Color) {
+    let h = ((rc.bottom - rc.top) as f32 * 0.56).clamp(16.0, 32.0);
+    let y = (rc.top + rc.bottom) as f32 * 0.5 - h * 0.5;
+    fill_round_rect(pixmap, 1.5, y, 3.5, h, 2.0, color);
+}
+
+/// Zwraca krótką etykietę tekstową dla przycisków sidebara ucznia.
+pub fn slot_label(id: SidebarSlotId) -> Option<&'static str> {
+    match id {
+        SidebarSlotId::Hand => Some("Ręka"),
+        SidebarSlotId::Chat => Some("Czat"),
+        SidebarSlotId::Guide => Some("Pomoc"),
+        SidebarSlotId::Submit => Some("Oddaj"),
+        SidebarSlotId::Moderator => Some("Mod"),
+        _ => None,
+    }
+}
+
 /// Renderuje cały sidebar do `tiny_skia::Pixmap` (czyste, testowalne bez Win32).
 pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) -> Option<Pixmap> {
     let w = width.max(12);
@@ -869,6 +888,9 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                     pressed,
                     fill,
                 );
+                if snap.steps_expanded {
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(37, 99, 235, 255));
+                }
                 let icon_col = if all_done {
                     rgba_u8(255, 255, 255, 255)
                 } else if snap.dark_mode {
@@ -894,6 +916,9 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                     None
                 };
                 draw_tactile_tile(&mut pixmap, &rc, snap.dark_mode, hovered, pressed, fill);
+                if snap.hand_raised {
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(255, 107, 74, 255));
+                }
                 let icon_col = if snap.hand_raised {
                     rgba_u8(255, 255, 255, 255)
                 } else if snap.dark_mode {
@@ -918,6 +943,9 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
             | SidebarSlotId::Chat
             | SidebarSlotId::Moderator => {
                 draw_tactile_tile(&mut pixmap, &rc, snap.dark_mode, hovered, pressed, None);
+                if id == SidebarSlotId::Chat && snap.chat_unread > 0 {
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(239, 68, 68, 255));
+                }
                 let icon_col = match id {
                     SidebarSlotId::Submit => rgba_u8(16, 185, 129, 255),
                     SidebarSlotId::Guide => rgba_u8(37, 99, 235, 255),
@@ -1052,25 +1080,75 @@ pub unsafe fn paint_sidebar_hdc(
                     );
                     SelectObject(mem_dc, old_f);
                 }
-                SidebarSlotId::Hand if snap.hand_raised && snap.hand_queue_pos > 0 => {
-                    let txt: Vec<u16> =
-                        format!("#{}", snap.hand_queue_pos).encode_utf16().collect();
-                    let mut trc = RECT {
-                        left: rc.right - 22,
-                        top: rc.top + 1,
-                        right: rc.right - 2,
-                        bottom: rc.top + 15,
-                    };
-                    let old_f = SelectObject(mem_dc, HGDIOBJ(font_badge.0));
-                    SetTextColor(mem_dc, text_white);
-                    let mut buf = txt;
-                    DrawTextW(
-                        mem_dc,
-                        &mut buf,
-                        &mut trc,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-                    );
-                    SelectObject(mem_dc, old_f);
+                SidebarSlotId::Hand => {
+                    if snap.hand_raised && snap.hand_queue_pos > 0 {
+                        let txt: Vec<u16> =
+                            format!("#{}", snap.hand_queue_pos).encode_utf16().collect();
+                        let mut trc = RECT {
+                            left: rc.right - 22,
+                            top: rc.top + 1,
+                            right: rc.right - 2,
+                            bottom: rc.top + 15,
+                        };
+                        let old_f = SelectObject(mem_dc, HGDIOBJ(font_badge.0));
+                        SetTextColor(mem_dc, text_white);
+                        let mut buf = txt;
+                        DrawTextW(
+                            mem_dc,
+                            &mut buf,
+                            &mut trc,
+                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                        );
+                        SelectObject(mem_dc, old_f);
+                    }
+                    if let Some(label) = slot_label(id) {
+                        let mut trc = RECT {
+                            left: 2,
+                            top: rc.bottom - 13,
+                            right: w - 2,
+                            bottom: rc.bottom - 1,
+                        };
+                        let old_f = SelectObject(mem_dc, HGDIOBJ(font_badge.0));
+                        SetTextColor(
+                            mem_dc,
+                            if snap.hand_raised {
+                                text_white
+                            } else {
+                                text_primary
+                            },
+                        );
+                        let mut buf: Vec<u16> = label.encode_utf16().collect();
+                        DrawTextW(
+                            mem_dc,
+                            &mut buf,
+                            &mut trc,
+                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                        );
+                        SelectObject(mem_dc, old_f);
+                    }
+                }
+                SidebarSlotId::Submit
+                | SidebarSlotId::Guide
+                | SidebarSlotId::Chat
+                | SidebarSlotId::Moderator => {
+                    if let Some(label) = slot_label(id) {
+                        let mut trc = RECT {
+                            left: 2,
+                            top: rc.bottom - 13,
+                            right: w - 2,
+                            bottom: rc.bottom - 1,
+                        };
+                        let old_f = SelectObject(mem_dc, HGDIOBJ(font_badge.0));
+                        SetTextColor(mem_dc, text_primary);
+                        let mut buf: Vec<u16> = label.encode_utf16().collect();
+                        DrawTextW(
+                            mem_dc,
+                            &mut buf,
+                            &mut trc,
+                            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                        );
+                        SelectObject(mem_dc, old_f);
+                    }
                 }
                 _ => {}
             }

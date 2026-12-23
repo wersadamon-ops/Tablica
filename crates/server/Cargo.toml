@@ -38,6 +38,7 @@ rcgen = { workspace = true }
 futures-util = { workspace = true }
 image = { workspace = true }
 reqwest = { workspace = true }
+tiny-skia = { workspace = true }
 windows = { workspace = true }
 
 [build-dependencies]

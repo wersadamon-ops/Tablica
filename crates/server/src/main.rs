@@ -25,6 +25,7 @@ const CREATE_NO_WINDOW_FLAG: u32 = 0x0800_0000;
 
 mod autostart;
 mod self_installer;
+mod teacher_sidebar;
 mod tray;
 
 use tablica_server::config::{load_or_init_config, log_initial_setup_banner};
@@ -399,9 +400,12 @@ async fn run_server() -> Result<()> {
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
     app_state.write().await.shutdown_tx = Some(shutdown_tx.clone());
     tablica_server::self_updater::spawn_background_self_update_check(app_state.clone());
+    let sidebar_ui_url = tray_ui_url
+        .clone()
+        .unwrap_or_else(|| format!("https://127.0.0.1:{tls_port}"));
     let tray_handle = if !has_flag_or_env("--no-tray", "TABLICA_NO_TRAY") {
         let callbacks = tray::TrayCallbacks {
-            ui_url: tray_ui_url.unwrap_or_else(|| format!("https://127.0.0.1:{tls_port}")),
+            ui_url: sidebar_ui_url.clone(),
             data_dir: base_dir.clone(),
             open_app_window: Arc::new(open_ui_app_window),
             open_browser_tab: Arc::new(open_ui_browser_tab),
@@ -413,6 +417,124 @@ async fn run_server() -> Result<()> {
                     error = %err,
                     "Nie udało się uruchomić ikony System Tray — serwer działa nadal w tle"
                 );
+                None
+            }
+        }
+    } else {
+        None
+    };
+
+    let teacher_sidebar_handle = if !has_flag_or_env("--no-tray", "TABLICA_NO_TRAY")
+        && !has_flag_or_env("--no-sidebar", "TABLICA_NO_SIDEBAR")
+    {
+        let sb_state_lock = app_state.clone();
+        let rt_handle = tokio::runtime::Handle::current();
+        let url_app = sidebar_ui_url.clone();
+        let url_browser = sidebar_ui_url.clone();
+        let callbacks = teacher_sidebar::TeacherSidebarCallbacks {
+            open_app_window: Arc::new(move || open_ui_app_window(&url_app)),
+            open_browser_tab: Arc::new(move || open_ui_browser_tab(&url_browser)),
+            toggle_lock_all: Arc::new(move || {
+                let st = sb_state_lock.clone();
+                rt_handle.spawn(async move {
+                    let cmds = {
+                        let mut guard = st.write().await;
+                        let online_ids: Vec<String> = guard
+                            .agents
+                            .iter()
+                            .filter(|(_, a)| a.summary.online)
+                            .map(|(id, _)| id.clone())
+                            .collect();
+                        let currently_all_locked = !online_ids.is_empty()
+                            && online_ids.iter().all(|id| {
+                                guard
+                                    .agents
+                                    .get(id)
+                                    .map(|a| a.summary.locked)
+                                    .unwrap_or(false)
+                            });
+                        let next_locked = !currently_all_locked;
+                        let mut out = Vec::new();
+                        for id in online_ids {
+                            if let Some(agent) = guard.agents.get_mut(&id) {
+                                agent.summary.locked = next_locked;
+                                if let Some(tx) = agent.cmd_tx.clone() {
+                                    out.push((
+                                        tx,
+                                        tablica_protocol::protocol::ServerCommand::SetLockScreen {
+                                            active: next_locked,
+                                            soft_pause: false,
+                                            grace_secs: 0,
+                                            message: if next_locked {
+                                                "Uwaga — spójrz na tablicę.".to_string()
+                                            } else {
+                                                String::new()
+                                            },
+                                        },
+                                    ));
+                                }
+                            }
+                        }
+                        out
+                    };
+                    if !cmds.is_empty() {
+                        tablica_server::state::dispatch_commands(cmds).await;
+                    }
+                });
+            }),
+        };
+        match teacher_sidebar::TeacherSidebarHandle::start(
+            teacher_sidebar::TeacherSidebarSnapshot::default(),
+            callbacks,
+        ) {
+            Ok(h) => {
+                let handle = Arc::new(std::sync::Mutex::new(Some(h)));
+                let poll_handle = Arc::clone(&handle);
+                let poll_state = app_state.clone();
+                let mut poll_shutdown = shutdown_tx.subscribe();
+                tokio::spawn(async move {
+                    let mut interval = tokio::time::interval(std::time::Duration::from_secs(1));
+                    loop {
+                        tokio::select! {
+                            _ = interval.tick() => {
+                                let snap = {
+                                    let guard = poll_state.read().await;
+                                    let online_agents: Vec<_> = guard
+                                        .agents
+                                        .values()
+                                        .filter(|a| a.summary.online)
+                                        .collect();
+                                    let online_count = online_agents.len();
+                                    let raised_hands_count = online_agents
+                                        .iter()
+                                        .filter(|a| a.summary.hand_raised)
+                                        .count();
+                                    let all_locked = online_count > 0
+                                        && online_agents.iter().all(|a| a.summary.locked);
+                                    teacher_sidebar::TeacherSidebarSnapshot {
+                                        dark_mode: false,
+                                        collapsed: false,
+                                        hovered_slot: None,
+                                        online_count,
+                                        raised_hands_count,
+                                        all_locked,
+                                        demo_active: guard.demo_active,
+                                    }
+                                };
+                                if let Ok(g) = poll_handle.lock() {
+                                    if let Some(ref sb) = *g {
+                                        sb.update_snapshot(snap);
+                                    }
+                                }
+                            }
+                            _ = poll_shutdown.changed() => break,
+                        }
+                    }
+                });
+                Some(handle)
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "Nie udało się uruchomić sidebara nauczyciela");
                 None
             }
         }
@@ -445,6 +567,13 @@ async fn run_server() -> Result<()> {
     }
 
     drop(shutdown_tx);
+    if let Some(sb_arc) = teacher_sidebar_handle {
+        if let Ok(mut g) = sb_arc.lock() {
+            if let Some(mut sb) = g.take() {
+                sb.shutdown();
+            }
+        }
+    }
     if let Some(mut handle) = tray_handle {
         handle.shutdown();
     }

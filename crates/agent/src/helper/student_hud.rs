@@ -1262,8 +1262,13 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
         if !submit_pill_hwnd.is_invalid() {
             let _ = ShowWindow(submit_pill_hwnd, SW_HIDE);
         }
+        let hotkey_hwnd = if !sidebar_hwnd.is_invalid() {
+            sidebar_hwnd
+        } else {
+            pill_hwnd
+        };
         let _ = RegisterHotKey(
-            pill_hwnd,
+            hotkey_hwnd,
             HOTKEY_ID_TOGGLE_HAND,
             MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
             VK_H_U32,
@@ -1316,9 +1321,14 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
             DispatchMessageW(&msg);
         }
 
-        let _ = UnregisterHotKey(pill_hwnd, HOTKEY_ID_TOGGLE_HAND);
+        let hotkey_hwnd = if !sidebar_hwnd.is_invalid() {
+            sidebar_hwnd
+        } else {
+            pill_hwnd
+        };
+        let _ = UnregisterHotKey(hotkey_hwnd, HOTKEY_ID_TOGGLE_HAND);
         if loop_state.hud_tick_active {
-            let _ = KillTimer(pill_hwnd, TIMER_ID_HUD);
+            let _ = KillTimer(hotkey_hwnd, TIMER_ID_HUD);
         }
         HUD_GDI_CACHE.with(|cell| {
             if let Ok(mut cache) = cell.try_borrow_mut() {
@@ -4005,10 +4015,25 @@ unsafe extern "system" fn sidebar_wnd_proc(
             }
             LRESULT(0)
         }
-        0x007E /* WM_DISPLAYCHANGE */ => {
+        0x007E /* WM_DISPLAYCHANGE */ | 0x02E0 /* WM_DPICHANGED */ => {
             if let Some(state) = GLOBAL_HUD_STATE.get() {
                 let w = scaled_sidebar_width(hwnd, state.sidebar_collapsed.load(Ordering::SeqCst));
                 position_appbar(hwnd, w);
+                let _ = InvalidateRect(hwnd, None, false);
+            }
+            LRESULT(0)
+        }
+        WM_HOTKEY => {
+            if wparam.0 == HOTKEY_ID_TOGGLE_HAND as usize {
+                if let Some(state) = GLOBAL_HUD_STATE.get() {
+                    let raised = state.toggle_hand();
+                    if raised {
+                        show_hand_note_popup(state);
+                    } else {
+                        hide_hand_note_popup(state, true);
+                    }
+                    let _ = InvalidateRect(hwnd, None, false);
+                }
             }
             LRESULT(0)
         }
