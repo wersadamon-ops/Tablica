@@ -1,6 +1,6 @@
 {
   "name": "Tablica",
-  "version": "4.1.0",
+  "version": "4.2.0",
   "stack": ["Rust", "TypeScript", "Vite", "Win32"],
   "modules": {
     "protocol": "crates/protocol",

@@ -1,0 +1,1196 @@
+//! Natywny dokowany pasek boczny ucznia (Windows AppBar `ABE_RIGHT`)
+//! w stylu Japanese Tactile UI (Nintendo Switch 2026) z wektorowym
+//! renderowaniem `tiny-skia`.
+//!
+//! Pasek rezerwuje obszar roboczy przez `SHAppBarMessage`, dzięki czemu
+//! zmaksymalizowane okna aplikacji kończą się równo na jego krawędzi i nic
+//! nie jest zasłaniane.
+
+use std::ffi::c_void;
+use tiny_skia::{
+    Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder,
+    Pixmap, Point, Rect as SkRect, Shader, SpreadMode, Stroke, Transform,
+};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
+    SelectObject, SetBkMode, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    DT_CENTER, DT_SINGLELINE, DT_VCENTER, HDC, HFONT, HGDIOBJ, SRCCOPY, TRANSPARENT,
+};
+use windows::Win32::UI::Shell::{
+    SHAppBarMessage, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetSystemMetrics, SetWindowPos, ShowWindow, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN,
+    SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+};
+
+/// Komunikat zwrotny `AppBar` wysyłany przez powłokę Windows (`ABN_FULLSCREENAPP`, `ABN_POSCHANGED`).
+pub const WM_APP_APPBAR_CB: u32 = 0x8040;
+/// Stałe powiadomień `AppBar` (z `shellapi.h`).
+pub const ABN_POSCHANGED_CODE: usize = 0x0000_0001;
+pub const ABN_FULLSCREENAPP_CODE: usize = 0x0000_0002;
+
+/// Bazowa szerokość rozwiniętego sidebara (96 DPI).
+pub const SIDEBAR_WIDTH_EXPANDED: i32 = 68;
+/// Bazowa szerokość zwiniętego uchwytu sidebara (96 DPI).
+pub const SIDEBAR_WIDTH_COLLAPSED: i32 = 16;
+
+/// Identyfikatory interaktywnych slotów na sidebarze.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SidebarSlotId {
+    Brand,
+    Timer,
+    Steps,
+    Submit,
+    Guide,
+    Chat,
+    Moderator,
+    Hand,
+    ToggleCollapse,
+}
+
+/// Czysty, testowalny migawkowy stan sidebara (bez uchwytów Win32).
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default)]
+pub struct SidebarSnapshot {
+    pub dark_mode: bool,
+    pub collapsed: bool,
+    pub hovered_slot: Option<SidebarSlotId>,
+    pub pressed_slot: Option<SidebarSlotId>,
+    pub anim_phase: u32,
+    pub timer_active: bool,
+    pub timer_paused: bool,
+    pub timer_remaining_secs: u32,
+    pub timer_total_secs: u32,
+    pub timer_label: String,
+    pub steps_visible: bool,
+    pub steps_done: usize,
+    pub steps_total: usize,
+    pub steps_expanded: bool,
+    pub has_submit: bool,
+    pub has_guide: bool,
+    pub has_chat: bool,
+    pub chat_unread: u32,
+    pub is_moderator: bool,
+    pub hand_raised: bool,
+    pub hand_queue_pos: u32,
+}
+
+/// Zwraca skalowaną szerokość sidebara w pikselach fizycznych na podstawie DPI okna.
+pub fn scaled_sidebar_width(hwnd: HWND, collapsed: bool) -> i32 {
+    let base = if collapsed {
+        SIDEBAR_WIDTH_COLLAPSED
+    } else {
+        SIDEBAR_WIDTH_EXPANDED
+    };
+    let dpi = get_window_dpi(hwnd);
+    ((base * dpi) + 48) / 96
+}
+
+/// Pobiera DPI dla podanego okna (fallback: 96).
+fn get_window_dpi(hwnd: HWND) -> i32 {
+    use windows::core::PCSTR;
+    use windows::Win32::System::LibraryLoader::{GetModuleHandleW, GetProcAddress};
+
+    if hwnd.is_invalid() {
+        return 96;
+    }
+    let user32: Vec<u16> = "user32.dll\0".encode_utf16().collect();
+    // SAFETY: `user32.dll` jest załadowana w procesie desktopowym.
+    unsafe {
+        if let Ok(hmod) = GetModuleHandleW(PCWSTR(user32.as_ptr())) {
+            if let Some(proc_ptr) = GetProcAddress(hmod, PCSTR(c"GetDpiForWindow".as_ptr().cast()))
+            {
+                let func: unsafe extern "system" fn(HWND) -> u32 = std::mem::transmute(proc_ptr);
+                let val = func(hwnd) as i32;
+                if (72..=384).contains(&val) {
+                    return val;
+                }
+            }
+        }
+    }
+    96
+}
+
+/// Rejestruje okno jako natywny Windows `AppBar` przy prawej krawędzi ekranu (`ABE_RIGHT`).
+pub fn register_appbar(hwnd: HWND, width: i32) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let mut abd = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        hWnd: hwnd,
+        uCallbackMessage: WM_APP_APPBAR_CB,
+        uEdge: ABE_RIGHT,
+        ..Default::default()
+    };
+    // SAFETY: Prawidłowa struktura APPBARDATA z zainicjowanym `cbSize` i ważnym `HWND`.
+    unsafe {
+        SHAppBarMessage(ABM_NEW, &mut abd);
+    }
+    position_appbar(hwnd, width);
+}
+
+/// Aktualizuje pozycję i zarezerwowany pas roboczy `AppBar` przy prawej krawędzi.
+pub fn position_appbar(hwnd: HWND, width: i32) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    // SAFETY: Standardowe zapytanie o wymiary głównego ekranu i negocjacja pozycji AppBar.
+    unsafe {
+        let sw = GetSystemMetrics(SM_CXSCREEN).max(640);
+        let sh = GetSystemMetrics(SM_CYSCREEN).max(480);
+        let w = width.clamp(12, sw / 4);
+
+        let mut abd = APPBARDATA {
+            cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+            hWnd: hwnd,
+            uEdge: ABE_RIGHT,
+            rc: RECT {
+                left: sw - w,
+                top: 0,
+                right: sw,
+                bottom: sh,
+            },
+            ..Default::default()
+        };
+        SHAppBarMessage(ABM_QUERYPOS, &mut abd);
+        abd.rc.left = abd.rc.right - w;
+        SHAppBarMessage(ABM_SETPOS, &mut abd);
+
+        let final_h = (abd.rc.bottom - abd.rc.top).max(120);
+        let _ = SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            abd.rc.left,
+            abd.rc.top,
+            w,
+            final_h,
+            SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    }
+}
+
+/// Wyrejestrowuje `AppBar`, przywracając systemowi pełny obszar roboczy pulpitu.
+pub fn unregister_appbar(hwnd: HWND) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let mut abd = APPBARDATA {
+        cbSize: std::mem::size_of::<APPBARDATA>() as u32,
+        hWnd: hwnd,
+        ..Default::default()
+    };
+    // SAFETY: Bezpieczne wyrejestrowanie okna z powłoki Windows.
+    unsafe {
+        SHAppBarMessage(ABM_REMOVE, &mut abd);
+    }
+}
+
+/// Obsługuje powiadomienia `WM_APP_APPBAR_CB` (fullscreen oraz zmianę rozdzielczości/paska zadań).
+pub fn handle_appbar_callback(hwnd: HWND, event_code: usize, lparam: LPARAM, width: i32) {
+    match event_code {
+        ABN_FULLSCREENAPP_CODE => unsafe {
+            if lparam.0 != 0 {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+            } else {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                let _ = SetWindowPos(
+                    hwnd,
+                    HWND_TOPMOST,
+                    0,
+                    0,
+                    0,
+                    0,
+                    windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE
+                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE
+                        | SWP_NOACTIVATE
+                        | SWP_SHOWWINDOW,
+                );
+            }
+        },
+        ABN_POSCHANGED_CODE => position_appbar(hwnd, width),
+        _ => {}
+    }
+}
+
+/// Wylicza prostokąty wszystkich widocznych slotów na sidebarze (czysta funkcja do testów).
+pub fn compute_sidebar_slots(
+    height: i32,
+    width: i32,
+    snap: &SidebarSnapshot,
+) -> Vec<(SidebarSlotId, RECT)> {
+    let mut slots = Vec::new();
+    let w = width.max(12);
+    let h = height.max(120);
+
+    if snap.collapsed {
+        slots.push((
+            SidebarSlotId::ToggleCollapse,
+            RECT {
+                left: 0,
+                top: 0,
+                right: w,
+                bottom: h,
+            },
+        ));
+        return slots;
+    }
+
+    let cx = w / 2;
+    let gap = 10;
+
+    // Sekcja górna: Brand -> Timer -> Steps
+    let mut top_y = 12;
+    let brand_s = 40.min(w - 16);
+    slots.push((
+        SidebarSlotId::Brand,
+        RECT {
+            left: cx - brand_s / 2,
+            top: top_y,
+            right: cx + brand_s / 2,
+            bottom: top_y + brand_s,
+        },
+    ));
+    top_y += brand_s + gap + 4;
+
+    if snap.timer_active {
+        let tw = 52.min(w - 12);
+        let th = 58;
+        slots.push((
+            SidebarSlotId::Timer,
+            RECT {
+                left: cx - tw / 2,
+                top: top_y,
+                right: cx + tw / 2,
+                bottom: top_y + th,
+            },
+        ));
+        top_y += th + gap;
+    }
+
+    if snap.steps_visible && snap.steps_total > 0 {
+        let sw = 52.min(w - 12);
+        let sh = 56;
+        slots.push((
+            SidebarSlotId::Steps,
+            RECT {
+                left: cx - sw / 2,
+                top: top_y,
+                right: cx + sw / 2,
+                bottom: top_y + sh,
+            },
+        ));
+    }
+
+    // Sekcja dolna (układana od dołu w górę)
+    let mut bot_y = h - 10;
+    let toggle_h = 28;
+    let toggle_w = 40.min(w - 16);
+    slots.push((
+        SidebarSlotId::ToggleCollapse,
+        RECT {
+            left: cx - toggle_w / 2,
+            top: bot_y - toggle_h,
+            right: cx + toggle_w / 2,
+            bottom: bot_y,
+        },
+    ));
+    bot_y -= toggle_h + gap;
+
+    let hand_s = 52.min(w - 12);
+    slots.push((
+        SidebarSlotId::Hand,
+        RECT {
+            left: cx - hand_s / 2,
+            top: bot_y - hand_s,
+            right: cx + hand_s / 2,
+            bottom: bot_y,
+        },
+    ));
+    bot_y -= hand_s + gap;
+
+    let btn_s = 50.min(w - 14);
+    let bottom_optional: [(bool, SidebarSlotId); 4] = [
+        (snap.is_moderator, SidebarSlotId::Moderator),
+        (snap.has_chat, SidebarSlotId::Chat),
+        (snap.has_guide, SidebarSlotId::Guide),
+        (snap.has_submit, SidebarSlotId::Submit),
+    ];
+    for (visible, id) in bottom_optional {
+        if !visible {
+            continue;
+        }
+        slots.push((
+            id,
+            RECT {
+                left: cx - btn_s / 2,
+                top: bot_y - btn_s,
+                right: cx + btn_s / 2,
+                bottom: bot_y,
+            },
+        ));
+        bot_y -= btn_s + gap;
+    }
+
+    slots
+}
+
+/// Sprawdza, w który slot trafiło kliknięcie lub kursor.
+pub fn hit_test_slot(slots: &[(SidebarSlotId, RECT)], x: i32, y: i32) -> Option<SidebarSlotId> {
+    slots
+        .iter()
+        .find(|(_, rc)| x >= rc.left && x <= rc.right && y >= rc.top && y <= rc.bottom)
+        .map(|(id, _)| *id)
+}
+
+fn rgba_u8(r: u8, g: u8, b: u8, a: u8) -> Color {
+    Color::from_rgba8(r, g, b, a)
+}
+
+fn rounded_rect_path(x: f32, y: f32, w: f32, h: f32, r: f32) -> Option<Path> {
+    let rad = r.min(w * 0.5).min(h * 0.5).max(0.0);
+    let k = 0.552_284_8 * rad;
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + rad, y);
+    pb.line_to(x + w - rad, y);
+    pb.cubic_to(x + w - rad + k, y, x + w, y + rad - k, x + w, y + rad);
+    pb.line_to(x + w, y + h - rad);
+    pb.cubic_to(
+        x + w,
+        y + h - rad + k,
+        x + w - rad + k,
+        y + h,
+        x + w - rad,
+        y + h,
+    );
+    pb.line_to(x + rad, y + h);
+    pb.cubic_to(x + rad - k, y + h, x, y + h - rad + k, x, y + h - rad);
+    pb.line_to(x, y + rad);
+    pb.cubic_to(x, y + rad - k, x + rad - k, y, x + rad, y);
+    pb.close();
+    pb.finish()
+}
+
+fn fill_round_rect(pixmap: &mut Pixmap, x: f32, y: f32, w: f32, h: f32, r: f32, color: Color) {
+    if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+        let mut paint = Paint::default();
+        paint.set_color(color);
+        paint.anti_alias = true;
+        pixmap.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stroke_round_rect(
+    pixmap: &mut Pixmap,
+    x: f32,
+    y: f32,
+    w: f32,
+    h: f32,
+    r: f32,
+    stroke_w: f32,
+    shader: Shader,
+) {
+    if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+        let paint = Paint {
+            shader,
+            anti_alias: true,
+            ..Default::default()
+        };
+        let stroke = Stroke {
+            width: stroke_w,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    }
+}
+
+fn fill_circle(pixmap: &mut Pixmap, cx: f32, cy: f32, r: f32, color: Color) {
+    let mut pb = PathBuilder::new();
+    pb.push_circle(cx, cy, r);
+    if let Some(path) = pb.finish() {
+        let mut paint = Paint::default();
+        paint.set_color(color);
+        paint.anti_alias = true;
+        pixmap.fill_path(
+            &path,
+            &paint,
+            FillRule::Winding,
+            Transform::identity(),
+            None,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn stroke_arc(
+    pixmap: &mut Pixmap,
+    cx: f32,
+    cy: f32,
+    radius: f32,
+    start_deg: f32,
+    sweep_deg: f32,
+    stroke_w: f32,
+    color: Color,
+) {
+    let clamped = sweep_deg.clamp(0.0, 360.0);
+    if clamped < 1.0 {
+        return;
+    }
+    let steps = ((clamped / 6.0).ceil() as usize).max(4);
+    let mut pb = PathBuilder::new();
+    for i in 0..=steps {
+        let t = i as f32 / steps as f32;
+        let rad = (start_deg + clamped * t).to_radians();
+        let px = cx + rad.cos() * radius;
+        let py = cy + rad.sin() * radius;
+        if i == 0 {
+            pb.move_to(px, py);
+        } else {
+            pb.line_to(px, py);
+        }
+    }
+    if let Some(path) = pb.finish() {
+        let mut paint = Paint::default();
+        paint.set_color(color);
+        paint.anti_alias = true;
+        let stroke = Stroke {
+            width: stroke_w,
+            line_cap: LineCap::Round,
+            line_join: LineJoin::Round,
+            ..Default::default()
+        };
+        pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+    }
+}
+
+fn draw_focus_ring(pixmap: &mut Pixmap, rc: &RECT, radius: f32) {
+    let x = rc.left as f32 - 1.5;
+    let y = rc.top as f32 - 1.5;
+    let w = (rc.right - rc.left) as f32 + 3.0;
+    let h = (rc.bottom - rc.top) as f32 + 3.0;
+    if let Some(shader) = LinearGradient::new(
+        Point::from_xy(x, y),
+        Point::from_xy(x + w, y + h),
+        vec![
+            GradientStop::new(0.0, rgba_u8(0, 210, 255, 255)),
+            GradientStop::new(1.0, rgba_u8(37, 99, 235, 255)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        stroke_round_rect(pixmap, x, y, w, h, radius + 1.5, 2.5, shader);
+    }
+}
+
+fn draw_tactile_tile(
+    pixmap: &mut Pixmap,
+    rc: &RECT,
+    dark: bool,
+    hovered: bool,
+    pressed: bool,
+    fill_override: Option<Shader>,
+) {
+    let x = rc.left as f32;
+    let y = rc.top as f32 + if pressed { 1.0 } else { 0.0 };
+    let w = (rc.right - rc.left) as f32;
+    let h = (rc.bottom - rc.top) as f32;
+    let r = 14.0;
+
+    // Miękki cień pod kafelkiem
+    if !pressed {
+        let shadow_alpha = if dark { 75 } else { 22 };
+        fill_round_rect(
+            pixmap,
+            x,
+            y + 2.5,
+            w,
+            h,
+            r,
+            rgba_u8(15, 23, 42, shadow_alpha),
+        );
+    }
+
+    if let Some(shader) = fill_override {
+        if let Some(path) = rounded_rect_path(x, y, w, h, r) {
+            let paint = Paint {
+                shader,
+                anti_alias: true,
+                ..Default::default()
+            };
+            pixmap.fill_path(
+                &path,
+                &paint,
+                FillRule::Winding,
+                Transform::identity(),
+                None,
+            );
+        }
+    } else {
+        let bg = if dark {
+            if hovered {
+                rgba_u8(39, 48, 66, 255)
+            } else {
+                rgba_u8(28, 34, 46, 255)
+            }
+        } else if hovered {
+            rgba_u8(255, 255, 255, 255)
+        } else {
+            rgba_u8(255, 255, 255, 245)
+        };
+        fill_round_rect(pixmap, x, y, w, h, r, bg);
+        let border = if dark {
+            rgba_u8(62, 74, 96, 180)
+        } else {
+            rgba_u8(203, 213, 225, 210)
+        };
+        stroke_round_rect(
+            pixmap,
+            x + 0.5,
+            y + 0.5,
+            w - 1.0,
+            h - 1.0,
+            r,
+            1.0,
+            Shader::SolidColor(border),
+        );
+    }
+
+    if hovered {
+        draw_focus_ring(pixmap, rc, r);
+    }
+}
+
+fn draw_vector_icon(
+    pixmap: &mut Pixmap,
+    id: SidebarSlotId,
+    rc: &RECT,
+    color: Color,
+    snap: &SidebarSnapshot,
+) {
+    let cx = (rc.left + rc.right) as f32 * 0.5;
+    let cy = (rc.top + rc.bottom) as f32 * 0.5;
+    let mut paint = Paint::default();
+    paint.set_color(color);
+    paint.anti_alias = true;
+    let stroke = Stroke {
+        width: 2.0,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Default::default()
+    };
+
+    match id {
+        SidebarSlotId::Brand => {
+            // Squircle z monogramem „T” (Tablica) + zielona kropka online
+            let x = rc.left as f32;
+            let y = rc.top as f32;
+            let w = (rc.right - rc.left) as f32;
+            let h = (rc.bottom - rc.top) as f32;
+            if let Some(grad) = LinearGradient::new(
+                Point::from_xy(x, y),
+                Point::from_xy(x + w, y + h),
+                vec![
+                    GradientStop::new(0.0, rgba_u8(16, 185, 129, 255)),
+                    GradientStop::new(1.0, rgba_u8(4, 120, 87, 255)),
+                ],
+                SpreadMode::Pad,
+                Transform::identity(),
+            ) {
+                if let Some(path) = rounded_rect_path(x, y, w, h, 12.0) {
+                    let p = Paint {
+                        shader: grad,
+                        anti_alias: true,
+                        ..Default::default()
+                    };
+                    pixmap.fill_path(&path, &p, FillRule::Winding, Transform::identity(), None);
+                }
+            }
+            // Monogram „T”
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 8.0, cy - 6.0);
+            pb.line_to(cx + 8.0, cy - 6.0);
+            pb.move_to(cx, cy - 6.0);
+            pb.line_to(cx, cy + 8.0);
+            if let Some(path) = pb.finish() {
+                let mut white = Paint::default();
+                white.set_color(rgba_u8(255, 255, 255, 255));
+                white.anti_alias = true;
+                let s = Stroke {
+                    width: 3.2,
+                    line_cap: LineCap::Round,
+                    ..Default::default()
+                };
+                pixmap.stroke_path(&path, &white, &s, Transform::identity(), None);
+            }
+            // Kropka statusu online
+            fill_circle(
+                pixmap,
+                x + w - 4.0,
+                y + h - 4.0,
+                5.0,
+                if snap.dark_mode {
+                    rgba_u8(18, 21, 28, 255)
+                } else {
+                    rgba_u8(246, 248, 252, 255)
+                },
+            );
+            fill_circle(
+                pixmap,
+                x + w - 4.0,
+                y + h - 4.0,
+                3.2,
+                rgba_u8(52, 211, 153, 255),
+            );
+        }
+        SidebarSlotId::Steps => {
+            // Ikona checklisty (wyżej, pod nią tekst done/total)
+            let oy = cy - 10.0;
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 8.0, oy - 4.0);
+            pb.line_to(cx + 8.0, oy - 4.0);
+            pb.move_to(cx - 8.0, oy + 2.0);
+            pb.line_to(cx + 8.0, oy + 2.0);
+            pb.move_to(cx - 8.0, oy + 8.0);
+            pb.line_to(cx + 2.0, oy + 8.0);
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        SidebarSlotId::Submit => {
+            // Tacka + strzałka w górę
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx, cy + 4.0);
+            pb.line_to(cx, cy - 8.0);
+            pb.move_to(cx - 5.0, cy - 3.0);
+            pb.line_to(cx, cy - 8.0);
+            pb.line_to(cx + 5.0, cy - 3.0);
+            pb.move_to(cx - 9.0, cy + 4.0);
+            pb.line_to(cx - 9.0, cy + 8.0);
+            pb.line_to(cx + 9.0, cy + 8.0);
+            pb.line_to(cx + 9.0, cy + 4.0);
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        SidebarSlotId::Guide => {
+            // Okrąg z prostym znakiem ?
+            stroke_arc(pixmap, cx, cy, 10.5, 0.0, 360.0, 1.8, color);
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 3.0, cy - 3.5);
+            pb.cubic_to(cx - 3.0, cy - 7.0, cx + 3.2, cy - 7.0, cx + 3.2, cy - 3.0);
+            pb.cubic_to(cx + 3.2, cy - 0.5, cx, cy, cx, cy + 2.5);
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+            fill_circle(pixmap, cx, cy + 6.0, 1.4, color);
+        }
+        SidebarSlotId::Chat => {
+            // Dymek czatu
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 9.0, cy - 7.0);
+            pb.line_to(cx + 9.0, cy - 7.0);
+            pb.line_to(cx + 9.0, cy + 4.0);
+            pb.line_to(cx - 1.0, cy + 4.0);
+            pb.line_to(cx - 6.0, cy + 9.0);
+            pb.line_to(cx - 6.0, cy + 4.0);
+            pb.line_to(cx - 9.0, cy + 4.0);
+            pb.close();
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+            if snap.chat_unread > 0 {
+                fill_circle(
+                    pixmap,
+                    rc.right as f32 - 8.0,
+                    rc.top as f32 + 8.0,
+                    6.0,
+                    rgba_u8(239, 68, 68, 255),
+                );
+            }
+        }
+        SidebarSlotId::Moderator => {
+            // Tarcza moderatora
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx, cy - 9.5);
+            pb.line_to(cx + 8.5, cy - 5.5);
+            pb.line_to(cx + 7.5, cy + 2.5);
+            pb.cubic_to(cx + 6.5, cy + 7.0, cx + 2.5, cy + 9.5, cx, cy + 10.5);
+            pb.cubic_to(cx - 2.5, cy + 9.5, cx - 6.5, cy + 7.0, cx - 7.5, cy + 2.5);
+            pb.line_to(cx - 8.5, cy - 5.5);
+            pb.close();
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        SidebarSlotId::Hand => {
+            // Stylizowana wektorowa dłoń
+            let mut pb = PathBuilder::new();
+            // Wnętrze dłoni
+            pb.move_to(cx - 6.0, cy + 1.0);
+            pb.line_to(cx - 6.0, cy - 7.0);
+            pb.move_to(cx - 2.0, cy - 0.5);
+            pb.line_to(cx - 2.0, cy - 9.5);
+            pb.move_to(cx + 2.0, cy - 0.5);
+            pb.line_to(cx + 2.0, cy - 8.5);
+            pb.move_to(cx + 6.0, cy + 1.5);
+            pb.line_to(cx + 6.0, cy - 5.5);
+            pb.move_to(cx - 9.5, cy + 1.0);
+            pb.line_to(cx - 6.0, cy + 5.0);
+            if let Some(path) = pb.finish() {
+                let s = Stroke {
+                    width: 2.3,
+                    line_cap: LineCap::Round,
+                    line_join: LineJoin::Round,
+                    ..Default::default()
+                };
+                pixmap.stroke_path(&path, &paint, &s, Transform::identity(), None);
+            }
+            if let Some(palm) = rounded_rect_path(cx - 6.5, cy - 1.0, 13.0, 10.5, 4.5) {
+                pixmap.fill_path(
+                    &palm,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
+        SidebarSlotId::ToggleCollapse => {
+            // Chevron › lub ‹
+            let dir = if snap.collapsed { -1.0 } else { 1.0 };
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 3.0 * dir, cy - 5.0);
+            pb.line_to(cx + 3.0 * dir, cy);
+            pb.line_to(cx - 3.0 * dir, cy + 5.0);
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        SidebarSlotId::Timer => {}
+    }
+}
+
+/// Renderuje cały sidebar do `tiny_skia::Pixmap` (czyste, testowalne bez Win32).
+pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) -> Option<Pixmap> {
+    let w = width.max(12);
+    let h = height.max(120);
+    let mut pixmap = Pixmap::new(w, h)?;
+
+    // Tło porcelanowy mat (Light) lub głęboki grafit (Dark)
+    let bg = if snap.dark_mode {
+        rgba_u8(18, 21, 28, 255)
+    } else {
+        rgba_u8(246, 248, 252, 255)
+    };
+    pixmap.fill(bg);
+
+    // Pionowy separator po lewej krawędzi
+    if let Some(sep) = SkRect::from_xywh(0.0, 0.0, 1.0, h as f32) {
+        let mut paint = Paint::default();
+        paint.set_color(if snap.dark_mode {
+            rgba_u8(38, 44, 58, 255)
+        } else {
+            rgba_u8(226, 232, 240, 255)
+        });
+        pixmap.fill_rect(sep, &paint, Transform::identity(), None);
+    }
+
+    let slots = compute_sidebar_slots(h as i32, w as i32, snap);
+    for (id, rc) in slots {
+        let hovered = snap.hovered_slot == Some(id);
+        let pressed = snap.pressed_slot == Some(id);
+        match id {
+            SidebarSlotId::Brand => {
+                draw_vector_icon(&mut pixmap, id, &rc, rgba_u8(255, 255, 255, 255), snap);
+            }
+            SidebarSlotId::Timer => {
+                draw_tactile_tile(&mut pixmap, &rc, snap.dark_mode, hovered, pressed, None);
+                let cx = (rc.left + rc.right) as f32 * 0.5;
+                let cy = rc.top as f32 + 22.0;
+                let track = if snap.dark_mode {
+                    rgba_u8(51, 65, 85, 255)
+                } else {
+                    rgba_u8(226, 232, 240, 255)
+                };
+                stroke_arc(&mut pixmap, cx, cy, 14.0, 0.0, 360.0, 3.0, track);
+                let total = snap.timer_total_secs.max(1) as f32;
+                let frac = (snap.timer_remaining_secs as f32 / total).clamp(0.0, 1.0);
+                let ring_col = if snap.timer_remaining_secs <= 10 {
+                    rgba_u8(239, 68, 68, 255)
+                } else if snap.timer_remaining_secs <= 60 {
+                    rgba_u8(245, 158, 11, 255)
+                } else {
+                    rgba_u8(37, 99, 235, 255)
+                };
+                stroke_arc(
+                    &mut pixmap,
+                    cx,
+                    cy,
+                    14.0,
+                    -90.0,
+                    360.0 * frac,
+                    3.0,
+                    ring_col,
+                );
+            }
+            SidebarSlotId::Steps => {
+                let all_done = snap.steps_total > 0 && snap.steps_done >= snap.steps_total;
+                let fill = if all_done {
+                    LinearGradient::new(
+                        Point::from_xy(rc.left as f32, rc.top as f32),
+                        Point::from_xy(rc.right as f32, rc.bottom as f32),
+                        vec![
+                            GradientStop::new(0.0, rgba_u8(16, 185, 129, 255)),
+                            GradientStop::new(1.0, rgba_u8(5, 150, 105, 255)),
+                        ],
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    )
+                } else {
+                    None
+                };
+                draw_tactile_tile(
+                    &mut pixmap,
+                    &rc,
+                    snap.dark_mode,
+                    hovered || snap.steps_expanded,
+                    pressed,
+                    fill,
+                );
+                let icon_col = if all_done {
+                    rgba_u8(255, 255, 255, 255)
+                } else if snap.dark_mode {
+                    rgba_u8(226, 232, 240, 255)
+                } else {
+                    rgba_u8(37, 99, 235, 255)
+                };
+                draw_vector_icon(&mut pixmap, id, &rc, icon_col, snap);
+            }
+            SidebarSlotId::Hand => {
+                let fill = if snap.hand_raised {
+                    LinearGradient::new(
+                        Point::from_xy(rc.left as f32, rc.top as f32),
+                        Point::from_xy(rc.right as f32, rc.bottom as f32),
+                        vec![
+                            GradientStop::new(0.0, rgba_u8(255, 107, 74, 255)),
+                            GradientStop::new(1.0, rgba_u8(245, 158, 11, 255)),
+                        ],
+                        SpreadMode::Pad,
+                        Transform::identity(),
+                    )
+                } else {
+                    None
+                };
+                draw_tactile_tile(&mut pixmap, &rc, snap.dark_mode, hovered, pressed, fill);
+                let icon_col = if snap.hand_raised {
+                    rgba_u8(255, 255, 255, 255)
+                } else if snap.dark_mode {
+                    rgba_u8(226, 232, 240, 255)
+                } else {
+                    rgba_u8(51, 65, 85, 255)
+                };
+                draw_vector_icon(&mut pixmap, id, &rc, icon_col, snap);
+            }
+            SidebarSlotId::ToggleCollapse => {
+                let col = if hovered {
+                    rgba_u8(37, 99, 235, 255)
+                } else if snap.dark_mode {
+                    rgba_u8(148, 163, 184, 255)
+                } else {
+                    rgba_u8(100, 116, 139, 255)
+                };
+                draw_vector_icon(&mut pixmap, id, &rc, col, snap);
+            }
+            SidebarSlotId::Submit
+            | SidebarSlotId::Guide
+            | SidebarSlotId::Chat
+            | SidebarSlotId::Moderator => {
+                draw_tactile_tile(&mut pixmap, &rc, snap.dark_mode, hovered, pressed, None);
+                let icon_col = match id {
+                    SidebarSlotId::Submit => rgba_u8(16, 185, 129, 255),
+                    SidebarSlotId::Guide => rgba_u8(37, 99, 235, 255),
+                    SidebarSlotId::Moderator => rgba_u8(124, 58, 237, 255),
+                    _ if snap.dark_mode => rgba_u8(226, 232, 240, 255),
+                    _ => rgba_u8(51, 65, 85, 255),
+                };
+                draw_vector_icon(&mut pixmap, id, &rc, icon_col, snap);
+            }
+        }
+    }
+
+    Some(pixmap)
+}
+
+/// Rysuje `Pixmap` + ostre teksty ClearType na `HDC` okna w jednym `BitBlt` (zero migotania).
+///
+/// # Safety
+/// Wymaga ważnego uchwytu `HDC` z `BeginPaint`.
+pub unsafe fn paint_sidebar_hdc(
+    target_hdc: HDC,
+    width: i32,
+    height: i32,
+    snap: &SidebarSnapshot,
+    font_small: HFONT,
+    font_badge: HFONT,
+) {
+    let Some(pixmap) = render_sidebar_pixmap(width.max(12) as u32, height.max(120) as u32, snap)
+    else {
+        return;
+    };
+    let w = pixmap.width() as i32;
+    let h = pixmap.height() as i32;
+
+    let mem_dc = CreateCompatibleDC(target_hdc);
+    if mem_dc.is_invalid() {
+        return;
+    }
+
+    let bmi = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h, // top-down DIB
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits_ptr: *mut c_void = std::ptr::null_mut();
+    let Ok(dib) = CreateDIBSection(mem_dc, &bmi, DIB_RGB_COLORS, &mut bits_ptr, None, 0) else {
+        let _ = DeleteDC(mem_dc);
+        return;
+    };
+    if bits_ptr.is_null() {
+        let _ = DeleteObject(HGDIOBJ(dib.0));
+        let _ = DeleteDC(mem_dc);
+        return;
+    }
+
+    // Konwersja RGBA (tiny-skia) -> BGRA (Win32 DIBSection)
+    let src = pixmap.data();
+    let dst = std::slice::from_raw_parts_mut(bits_ptr.cast::<u8>(), src.len());
+    for (s, d) in src
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .zip(dst.as_chunks_mut::<4>().0.iter_mut())
+    {
+        d[0] = s[2];
+        d[1] = s[1];
+        d[2] = s[0];
+        d[3] = s[3];
+    }
+
+    let old_bmp = SelectObject(mem_dc, HGDIOBJ(dib.0));
+    let _ = SetBkMode(mem_dc, TRANSPARENT);
+
+    if !snap.collapsed {
+        let slots = compute_sidebar_slots(h, w, snap);
+        let text_primary = if snap.dark_mode {
+            COLORREF(0x00FC_FAF8)
+        } else {
+            COLORREF(0x002A_170F)
+        };
+        let text_white = COLORREF(0x00FF_FFFF);
+
+        for (id, rc) in slots {
+            match id {
+                SidebarSlotId::Timer => {
+                    let mins = snap.timer_remaining_secs / 60;
+                    let secs = snap.timer_remaining_secs % 60;
+                    let txt: Vec<u16> = format!("{mins:02}:{secs:02}").encode_utf16().collect();
+                    let mut trc = RECT {
+                        left: rc.left,
+                        top: rc.bottom - 20,
+                        right: rc.right,
+                        bottom: rc.bottom - 3,
+                    };
+                    let old_f = SelectObject(mem_dc, HGDIOBJ(font_small.0));
+                    SetTextColor(mem_dc, text_primary);
+                    let mut buf = txt;
+                    DrawTextW(
+                        mem_dc,
+                        &mut buf,
+                        &mut trc,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                    SelectObject(mem_dc, old_f);
+                }
+                SidebarSlotId::Steps => {
+                    let all_done = snap.steps_total > 0 && snap.steps_done >= snap.steps_total;
+                    let txt: Vec<u16> = format!("{}/{}", snap.steps_done, snap.steps_total)
+                        .encode_utf16()
+                        .collect();
+                    let mut trc = RECT {
+                        left: rc.left,
+                        top: rc.bottom - 22,
+                        right: rc.right,
+                        bottom: rc.bottom - 4,
+                    };
+                    let old_f = SelectObject(mem_dc, HGDIOBJ(font_small.0));
+                    SetTextColor(mem_dc, if all_done { text_white } else { text_primary });
+                    let mut buf = txt;
+                    DrawTextW(
+                        mem_dc,
+                        &mut buf,
+                        &mut trc,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                    SelectObject(mem_dc, old_f);
+                }
+                SidebarSlotId::Hand if snap.hand_raised && snap.hand_queue_pos > 0 => {
+                    let txt: Vec<u16> =
+                        format!("#{}", snap.hand_queue_pos).encode_utf16().collect();
+                    let mut trc = RECT {
+                        left: rc.right - 22,
+                        top: rc.top + 1,
+                        right: rc.right - 2,
+                        bottom: rc.top + 15,
+                    };
+                    let old_f = SelectObject(mem_dc, HGDIOBJ(font_badge.0));
+                    SetTextColor(mem_dc, text_white);
+                    let mut buf = txt;
+                    DrawTextW(
+                        mem_dc,
+                        &mut buf,
+                        &mut trc,
+                        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                    );
+                    SelectObject(mem_dc, old_f);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    let _ = BitBlt(target_hdc, 0, 0, w, h, mem_dc, 0, 0, SRCCOPY);
+    SelectObject(mem_dc, old_bmp);
+    let _ = DeleteObject(HGDIOBJ(dib.0));
+    let _ = DeleteDC(mem_dc);
+}
+
+/// Tworzy lekką czcionkę ClearType dla napisów na sidebarze.
+///
+/// # Safety
+/// Zwracany uchwyt `HFONT` należy zwolnić przez `DeleteObject`.
+pub unsafe fn make_sidebar_font(height: i32, weight: i32) -> HFONT {
+    let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
+    CreateFontW(
+        height,
+        0,
+        0,
+        0,
+        weight,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        5,
+        0,
+        PCWSTR(face.as_ptr()),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_snapshot(collapsed: bool) -> SidebarSnapshot {
+        SidebarSnapshot {
+            dark_mode: false,
+            collapsed,
+            timer_active: true,
+            timer_remaining_secs: 185,
+            timer_total_secs: 300,
+            steps_visible: true,
+            steps_done: 2,
+            steps_total: 4,
+            has_submit: true,
+            has_guide: true,
+            has_chat: true,
+            chat_unread: 1,
+            is_moderator: true,
+            hand_raised: true,
+            hand_queue_pos: 1,
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn compute_sidebar_slots_expanded_and_collapsed() {
+        let collapsed_snap = sample_snapshot(true);
+        let collapsed_slots = compute_sidebar_slots(768, 16, &collapsed_snap);
+        assert_eq!(collapsed_slots.len(), 1);
+        assert_eq!(collapsed_slots[0].0, SidebarSlotId::ToggleCollapse);
+
+        let snap = sample_snapshot(false);
+        let slots = compute_sidebar_slots(768, 68, &snap);
+        assert!(slots.len() >= 8);
+        for (_, rc) in &slots {
+            assert!(rc.left >= 0 && rc.right <= 68);
+            assert!(rc.top >= 0 && rc.bottom <= 768);
+            assert!(rc.right > rc.left && rc.bottom > rc.top);
+        }
+        for i in 0..slots.len() {
+            for j in (i + 1)..slots.len() {
+                let a = slots[i].1;
+                let b = slots[j].1;
+                let overlap =
+                    a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+                assert!(
+                    !overlap,
+                    "Nakładające się sloty: {:?} i {:?}",
+                    slots[i].0, slots[j].0
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hit_test_slot_matches_expected_buttons() {
+        let snap = sample_snapshot(false);
+        let slots = compute_sidebar_slots(768, 68, &snap);
+        let (_, hand_rc) = slots
+            .iter()
+            .find(|(id, _)| *id == SidebarSlotId::Hand)
+            .expect("slot Hand");
+        assert_eq!(
+            hit_test_slot(
+                &slots,
+                (hand_rc.left + hand_rc.right) / 2,
+                (hand_rc.top + hand_rc.bottom) / 2
+            ),
+            Some(SidebarSlotId::Hand)
+        );
+        assert_eq!(hit_test_slot(&slots, 2, 2), None);
+    }
+
+    #[test]
+    fn render_sidebar_pixmap_produces_non_empty_bgra() {
+        for dark in [false, true] {
+            let mut snap = sample_snapshot(false);
+            snap.dark_mode = dark;
+            snap.hovered_slot = Some(SidebarSlotId::Steps);
+            let pm = render_sidebar_pixmap(68, 768, &snap).expect("pixmap");
+            assert_eq!(pm.width(), 68);
+            assert_eq!(pm.height(), 768);
+            assert!(pm.data().iter().any(|&b| b != 0));
+        }
+    }
+}

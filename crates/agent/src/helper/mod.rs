@@ -8,6 +8,7 @@ mod student_checkin;
 mod student_guide;
 mod student_hud;
 mod student_poll;
+mod student_sidebar;
 mod student_submit;
 mod ui_locator;
 pub mod ui_theme;

@@ -7,7 +7,7 @@ members = [
 ]
 
 [workspace.package]
-version = "4.1.0"
+version = "4.2.0"
 edition = "2021"
 authors = ["Tablica Lab RMM"]
 license = "MIT"
@@ -50,6 +50,7 @@ windows-service = "0.7"
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 fast_image_resize = "5"
 sysinfo = "0.33"
+tiny-skia = "0.11"
 
 [workspace.dependencies.windows]
 version = "0.58"

@@ -100,6 +100,10 @@ struct HudSharedState {
     timer_hwnd: Mutex<Option<isize>>,
     toast_hwnd: Mutex<Option<isize>>,
     steps_hwnd: Mutex<Option<isize>>,
+    sidebar_hwnd: Mutex<Option<isize>>,
+    sidebar_collapsed: AtomicBool,
+    sidebar_hovered: Mutex<Option<crate::helper::student_sidebar::SidebarSlotId>>,
+    sidebar_pressed: Mutex<Option<crate::helper::student_sidebar::SidebarSlotId>>,
     telemetry_notify: Mutex<Option<Arc<Notify>>>,
     is_moderator: AtomicBool,
     moderator_url: Mutex<Option<String>>,
@@ -131,7 +135,7 @@ impl HudSharedState {
             toast_message: Mutex::new(String::new()),
             steps_dirty: AtomicBool::new(false),
             steps_version: AtomicU64::new(1),
-            steps_collapsed: AtomicBool::new(false),
+            steps_collapsed: AtomicBool::new(true),
             steps_config: Mutex::new(LessonStepsConfig::default()),
             steps_checked: Mutex::new(Vec::new()),
             steps_hover_idx: AtomicIsize::new(-1),
@@ -145,6 +149,10 @@ impl HudSharedState {
             timer_hwnd: Mutex::new(None),
             toast_hwnd: Mutex::new(None),
             steps_hwnd: Mutex::new(None),
+            sidebar_hwnd: Mutex::new(None),
+            sidebar_collapsed: AtomicBool::new(false),
+            sidebar_hovered: Mutex::new(None),
+            sidebar_pressed: Mutex::new(None),
             telemetry_notify: Mutex::new(None),
             is_moderator: AtomicBool::new(false),
             moderator_url: Mutex::new(None),
@@ -1231,18 +1239,28 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
         *guard = Some(steps_hwnd.0 as isize);
     }
 
-    // SAFETY: Pokazujemy pastylkę bez kradzieży fokusu i rejestrujemy skrót `Ctrl+Alt+H`.
-    // Timer 1000 ms jest włączany dynamicznie wyłącznie na czas wyświetlania powiadomienia toast lub minutnika.
+    let sidebar_hwnd = create_sidebar_window();
+    if let Ok(mut guard) = state.sidebar_hwnd.lock() {
+        *guard = (!sidebar_hwnd.is_invalid()).then_some(sidebar_hwnd.0 as isize);
+    }
+
+    // SAFETY: Zarejestruj natywny dokowany AppBar po prawej stronie i skrót `Ctrl+Alt+H`.
+    // Starsze pływające pigułki pozostają ukryte (zastępuje je sidebar).
     unsafe {
-        let _ = ShowWindow(pill_hwnd, SW_SHOWNOACTIVATE);
-        let _ = InvalidateRect(pill_hwnd, None, false);
+        if !sidebar_hwnd.is_invalid() {
+            let w = crate::helper::student_sidebar::scaled_sidebar_width(
+                sidebar_hwnd,
+                state.sidebar_collapsed.load(Ordering::SeqCst),
+            );
+            crate::helper::student_sidebar::register_appbar(sidebar_hwnd, w);
+            let _ = InvalidateRect(sidebar_hwnd, None, false);
+        }
+        let _ = ShowWindow(pill_hwnd, SW_HIDE);
         if !guide_pill_hwnd.is_invalid() {
-            let _ = ShowWindow(guide_pill_hwnd, SW_SHOWNOACTIVATE);
-            let _ = InvalidateRect(guide_pill_hwnd, None, false);
+            let _ = ShowWindow(guide_pill_hwnd, SW_HIDE);
         }
         if !submit_pill_hwnd.is_invalid() {
-            let _ = ShowWindow(submit_pill_hwnd, SW_SHOWNOACTIVATE);
-            let _ = InvalidateRect(submit_pill_hwnd, None, false);
+            let _ = ShowWindow(submit_pill_hwnd, SW_HIDE);
         }
         let _ = RegisterHotKey(
             pill_hwnd,
@@ -1307,6 +1325,10 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
                 cache.release_all();
             }
         });
+        if !sidebar_hwnd.is_invalid() {
+            crate::helper::student_sidebar::unregister_appbar(sidebar_hwnd);
+            let _ = DestroyWindow(sidebar_hwnd);
+        }
         let _ = DestroyWindow(steps_hwnd);
         let _ = DestroyWindow(toast_hwnd);
         if !timer_hwnd.is_invalid() {
@@ -1642,6 +1664,24 @@ fn sync_hud_windows(
 
     if !timer_hwnd.is_invalid() {
         let timer_dirty = state.timer_dirty.swap(false, Ordering::SeqCst);
+        if timer_active && timer_dirty {
+            // Timer jest renderowany na dokowanym sidebarze; ukryte okno legacy nie jest pokazywane.
+            unsafe {
+                let _ = ShowWindow(timer_hwnd, SW_HIDE);
+            }
+            loop_state.timer_visible = false;
+        }
+    }
+    if let Ok(guard) = state.sidebar_hwnd.lock() {
+        if let Some(raw) = *guard {
+            unsafe {
+                let _ = InvalidateRect(HWND(raw as *mut _), None, false);
+            }
+        }
+    }
+
+    if !timer_hwnd.is_invalid() && false {
+        let timer_dirty = false;
         if timer_active {
             if !loop_state.timer_visible || timer_dirty {
                 let (sw, sh) = get_primary_screen_size();
@@ -3600,6 +3640,7 @@ unsafe fn paint_steps_panel(hwnd: HWND) {
     let _ = EndPaint(hwnd, &ps);
 }
 
+#[allow(clippy::items_after_test_module)]
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3689,6 +3730,7 @@ mod tests {
         };
         let rows = compute_steps_visible_rows(&layout, STEPS_PANEL_WIDTH, 240);
         assert_eq!(rows.len(), 2);
+        state.steps_collapsed.store(false, Ordering::SeqCst);
         let first_rc = rows[0].1;
         assert!(matches!(
             hit_test_steps_panel(
@@ -3737,5 +3779,344 @@ mod tests {
         };
         assert_eq!(ctrl.steps_progress(), (2, 3));
         assert_eq!(ctrl.steps_progress_with_mask(), (2, 3, 0b101));
+    }
+}
+
+// =========================================================================
+// Dokowany Sidebar ucznia (Windows AppBar ABE_RIGHT + tiny-skia Tactile UI)
+// =========================================================================
+
+fn build_sidebar_snapshot(
+    state: &HudSharedState,
+) -> crate::helper::student_sidebar::SidebarSnapshot {
+    let steps_cfg = state
+        .steps_config
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    let steps_checked = state
+        .steps_checked
+        .lock()
+        .map(|g| g.clone())
+        .unwrap_or_default();
+    let steps_total = steps_cfg.steps.len();
+    let steps_done = steps_checked
+        .iter()
+        .take(steps_total)
+        .filter(|&&b| b)
+        .count();
+    let timer_active = state.timer_active.load(Ordering::SeqCst);
+    let timer_paused = state.timer_paused.load(Ordering::SeqCst);
+    let timer_remaining = if timer_active && !timer_paused {
+        let ends = state.timer_ends_at_ms.load(Ordering::SeqCst);
+        let diff_ms = ends.saturating_sub(now_epoch_ms()).max(0);
+        (diff_ms / 1000) as u32
+    } else {
+        state.timer_remaining_secs.load(Ordering::SeqCst)
+    };
+    let has_submit = state
+        .submit_open_cb
+        .lock()
+        .map(|g| g.is_some())
+        .unwrap_or(false);
+    let has_guide = state
+        .guide_open_cb
+        .lock()
+        .map(|g| g.is_some())
+        .unwrap_or(false);
+    let has_chat = state.chat_available.load(Ordering::SeqCst);
+
+    crate::helper::student_sidebar::SidebarSnapshot {
+        dark_mode: crate::helper::ui_theme::is_windows_dark_mode(),
+        collapsed: state.sidebar_collapsed.load(Ordering::SeqCst),
+        hovered_slot: state.sidebar_hovered.lock().ok().and_then(|g| *g),
+        pressed_slot: state.sidebar_pressed.lock().ok().and_then(|g| *g),
+        anim_phase: 0,
+        timer_active,
+        timer_paused,
+        timer_remaining_secs: timer_remaining,
+        timer_total_secs: state.timer_total_secs.load(Ordering::SeqCst),
+        timer_label: state
+            .timer_label
+            .lock()
+            .map(|g| g.clone())
+            .unwrap_or_default(),
+        steps_visible: steps_cfg.active && steps_total > 0,
+        steps_done,
+        steps_total,
+        steps_expanded: !state.steps_collapsed.load(Ordering::SeqCst),
+        has_submit,
+        has_guide,
+        has_chat,
+        chat_unread: state.chat_unread.load(Ordering::SeqCst),
+        is_moderator: state.is_moderator.load(Ordering::SeqCst),
+        hand_raised: state.hand_raised.load(Ordering::SeqCst),
+        hand_queue_pos: state.hand_queue_pos.load(Ordering::SeqCst),
+    }
+}
+
+fn create_sidebar_window() -> HWND {
+    let class_name: Vec<u16> = "TablicaStudentSidebar\0".encode_utf16().collect();
+    let title: Vec<u16> = "Tablica Sidebar\0".encode_utf16().collect();
+    // SAFETY: Standardowa rejestracja klasy i utworzenie okna `WS_POPUP` dla AppBar.
+    unsafe {
+        let wc = WNDCLASSEXW {
+            cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(sidebar_wnd_proc),
+            hInstance: HINSTANCE::default(),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: PCWSTR(class_name.as_ptr()),
+            ..Default::default()
+        };
+        let _ = RegisterClassExW(&wc);
+
+        let sw = GetSystemMetrics(SM_CXSCREEN).max(640);
+        let sh = GetSystemMetrics(SM_CYSCREEN).max(480);
+        let w = crate::helper::student_sidebar::SIDEBAR_WIDTH_EXPANDED;
+        CreateWindowExW(
+            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            PCWSTR(class_name.as_ptr()),
+            PCWSTR(title.as_ptr()),
+            WS_POPUP | WS_CLIPCHILDREN,
+            sw - w,
+            0,
+            w,
+            sh,
+            None,
+            None,
+            None,
+            None,
+        )
+        .unwrap_or_default()
+    }
+}
+
+fn handle_sidebar_click(
+    state: &Arc<HudSharedState>,
+    slot: crate::helper::student_sidebar::SidebarSlotId,
+    hwnd: HWND,
+) {
+    use crate::helper::student_sidebar::{position_appbar, scaled_sidebar_width, SidebarSlotId};
+    match slot {
+        SidebarSlotId::Hand => {
+            let raised = state.toggle_hand();
+            unsafe {
+                if raised {
+                    show_hand_note_popup(state);
+                } else {
+                    hide_hand_note_popup(state, true);
+                }
+                let _ = InvalidateRect(hwnd, None, false);
+            }
+        }
+        SidebarSlotId::Steps => {
+            let prev = state.steps_collapsed.fetch_xor(true, Ordering::SeqCst);
+            let now_collapsed = !prev;
+            if let Ok(guard) = state.steps_hwnd.lock() {
+                if let Some(raw) = *guard {
+                    let shwnd = HWND(raw as *mut _);
+                    let (sw, sh) = get_primary_screen_size();
+                    let sb_w =
+                        scaled_sidebar_width(hwnd, state.sidebar_collapsed.load(Ordering::SeqCst));
+                    unsafe {
+                        if now_collapsed {
+                            let _ = ShowWindow(shwnd, SW_HIDE);
+                        } else {
+                            let panel_w = STEPS_PANEL_WIDTH;
+                            let panel_h = (sh - 120).clamp(240, 520);
+                            let px = (sw - sb_w - panel_w - 12).max(8);
+                            let py = 60;
+                            let _ = SetWindowPos(
+                                shwnd,
+                                HWND_TOPMOST,
+                                px,
+                                py,
+                                panel_w,
+                                panel_h,
+                                SWP_SHOWWINDOW | SWP_NOACTIVATE,
+                            );
+                            let _ = InvalidateRect(shwnd, None, false);
+                        }
+                    }
+                }
+            }
+            unsafe {
+                let _ = InvalidateRect(hwnd, None, false);
+            }
+        }
+        SidebarSlotId::Submit => {
+            if let Ok(guard) = state.submit_open_cb.lock() {
+                if let Some(ref cb) = *guard {
+                    cb();
+                }
+            }
+        }
+        SidebarSlotId::Guide => {
+            if let Ok(guard) = state.guide_open_cb.lock() {
+                if let Some(ref cb) = *guard {
+                    cb();
+                }
+            }
+        }
+        SidebarSlotId::Chat => {
+            if let Ok(guard) = state.chat_open_cb.lock() {
+                if let Some(ref cb) = *guard {
+                    cb();
+                }
+            }
+        }
+        SidebarSlotId::Moderator => {
+            if let Ok(guard) = state.moderator_url.lock() {
+                if let Some(ref url) = *guard {
+                    let _ = crate::helper::user_ops::launch_user_target("url", url);
+                }
+            }
+        }
+        SidebarSlotId::ToggleCollapse => {
+            let prev = state.sidebar_collapsed.fetch_xor(true, Ordering::SeqCst);
+            let now_collapsed = !prev;
+            let w = scaled_sidebar_width(hwnd, now_collapsed);
+            position_appbar(hwnd, w);
+            unsafe {
+                let _ = InvalidateRect(hwnd, None, false);
+            }
+        }
+        SidebarSlotId::Brand | SidebarSlotId::Timer => {}
+    }
+}
+
+unsafe extern "system" fn sidebar_wnd_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    use crate::helper::student_sidebar::{
+        compute_sidebar_slots, handle_appbar_callback, hit_test_slot, make_sidebar_font,
+        paint_sidebar_hdc, position_appbar, scaled_sidebar_width, unregister_appbar,
+        WM_APP_APPBAR_CB,
+    };
+
+    match msg {
+        WM_APP_APPBAR_CB => {
+            if let Some(state) = GLOBAL_HUD_STATE.get() {
+                let w = scaled_sidebar_width(hwnd, state.sidebar_collapsed.load(Ordering::SeqCst));
+                handle_appbar_callback(hwnd, wparam.0, lparam, w);
+            }
+            LRESULT(0)
+        }
+        0x007E /* WM_DISPLAYCHANGE */ => {
+            if let Some(state) = GLOBAL_HUD_STATE.get() {
+                let w = scaled_sidebar_width(hwnd, state.sidebar_collapsed.load(Ordering::SeqCst));
+                position_appbar(hwnd, w);
+            }
+            LRESULT(0)
+        }
+        WM_ERASEBKGND => LRESULT(1),
+        WM_MOUSEMOVE => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rc);
+            if let Some(state) = GLOBAL_HUD_STATE.get() {
+                let snap = build_sidebar_snapshot(state);
+                let slots = compute_sidebar_slots(rc.bottom - rc.top, rc.right - rc.left, &snap);
+                let next_hover = hit_test_slot(&slots, x, y);
+                let mut changed = false;
+                if let Ok(mut g) = state.sidebar_hovered.lock() {
+                    if *g != next_hover {
+                        *g = next_hover;
+                        changed = true;
+                    }
+                }
+                if changed {
+                    let _ = InvalidateRect(hwnd, None, false);
+                }
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                let _ = TrackMouseEvent(&mut tme);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE_MSG => {
+            if let Some(state) = GLOBAL_HUD_STATE.get() {
+                if let Ok(mut g) = state.sidebar_hovered.lock() {
+                    if g.is_some() {
+                        *g = None;
+                        let _ = InvalidateRect(hwnd, None, false);
+                    }
+                }
+                if let Ok(mut g) = state.sidebar_pressed.lock() {
+                    *g = None;
+                }
+            }
+            LRESULT(0)
+        }
+        WM_SETCURSOR => {
+            if let Some(state) = GLOBAL_HUD_STATE.get() {
+                let has_hover = state.sidebar_hovered.lock().ok().and_then(|g| *g).is_some();
+                let cursor_id = if has_hover { IDC_HAND } else { IDC_ARROW };
+                if let Ok(cur) = LoadCursorW(None, cursor_id) {
+                    let _ = SetCursor(cur);
+                    return LRESULT(1);
+                }
+            }
+            DefWindowProcW(hwnd, msg, wparam, lparam)
+        }
+        WM_LBUTTONDOWN => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rc);
+            if let Some(state) = GLOBAL_HUD_STATE.get() {
+                let snap = build_sidebar_snapshot(state);
+                let slots = compute_sidebar_slots(rc.bottom - rc.top, rc.right - rc.left, &snap);
+                if let Some(slot) = hit_test_slot(&slots, x, y) {
+                    handle_sidebar_click(state, slot, hwnd);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_RBUTTONDOWN => {
+            let x = (lparam.0 & 0xFFFF) as i16 as i32;
+            let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+            let mut rc = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rc);
+            if let Some(state) = GLOBAL_HUD_STATE.get() {
+                let snap = build_sidebar_snapshot(state);
+                let slots = compute_sidebar_slots(rc.bottom - rc.top, rc.right - rc.left, &snap);
+                if hit_test_slot(&slots, x, y) == Some(crate::helper::student_sidebar::SidebarSlotId::Hand) {
+                    show_hand_note_popup(state);
+                }
+            }
+            LRESULT(0)
+        }
+        WM_PAINT => {
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = BeginPaint(hwnd, &mut ps);
+            if !hdc.is_invalid() {
+                let mut rc = RECT::default();
+                let _ = GetClientRect(hwnd, &mut rc);
+                if let Some(state) = GLOBAL_HUD_STATE.get() {
+                    let snap = build_sidebar_snapshot(state);
+                    let f_small = make_sidebar_font(12, 700);
+                    let f_badge = make_sidebar_font(11, 700);
+                    paint_sidebar_hdc(hdc, rc.right - rc.left, rc.bottom - rc.top, &snap, f_small, f_badge);
+                    let _ = DeleteObject(HGDIOBJ(f_small.0));
+                    let _ = DeleteObject(HGDIOBJ(f_badge.0));
+                }
+            }
+            let _ = EndPaint(hwnd, &ps);
+            LRESULT(0)
+        }
+        WM_DESTROY => {
+            unregister_appbar(hwnd);
+            LRESULT(0)
+        }
+        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }

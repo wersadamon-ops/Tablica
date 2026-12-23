@@ -34,6 +34,7 @@ windows-service = { workspace = true }
 image = { workspace = true }
 fast_image_resize = { workspace = true }
 sysinfo = { workspace = true }
+tiny-skia = { workspace = true }
 windows = { workspace = true }
 
 [build-dependencies]

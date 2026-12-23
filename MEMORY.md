@@ -3,6 +3,12 @@
 Ostatnia aktualizacja: **2026-12-23**
 
 ## Co zrobiono
+- **v8.6 — Student Tactile AppBar Sidebar (`ABE_RIGHT`, `tiny-skia`, 2026-12-23)**:
+  - Checkpoint: `checkpoint/before-student-sidebar`.
+  - Dodano zależność `tiny-skia = "0.11"` w workspace `Cargo.toml` i `crates/agent/Cargo.toml`.
+  - Utworzono `crates/agent/src/helper/student_sidebar.rs`: natywny Windows `AppBar` (`SHAppBarMessage`: `ABM_NEW`/`ABM_QUERYPOS`/`ABM_SETPOS`/`ABM_REMOVE`, `ABN_FULLSCREENAPP`, `ABN_POSCHANGED`, `WM_DISPLAYCHANGE`, tryb zwinięty `16 px` / rozwinięty `68 px` skalowane DPI), styl Japanese Tactile UI (porcelana/grafit, kafelki squircle, neonowy pierścień focus cyjan→kobalt, kołowy pierścień minutnika, gradient koralowo-bursztynowy podniesionej ręki, czyste wektorowe ikony 2D, `DIBSection` + `BitBlt` ClearType).
+  - Zintegrowano w `crates/agent/src/helper/student_hud.rs`: ukryto stare pływające pigułki (`pill`, `guide_pill`, `submit_pill`, `timer_win`), szuflada kroków domyślnie zwinięta i wysuwana na lewo od sidebara.
+  - Bramka QA (`scripts/qa-gate.ps1`): **`QA GATE: ALL PASS`** (71/71 testów agenta, w tym 3 nowe testy `student_sidebar`, `web/dist = 651.8 KB`).
 - **Refaktoryzacja i jakość kodu (4 etapy, 2026-12-23)**:
   - Checkpoint: `checkpoint/20261223-173539-before-code-improvements`.
   - **Etap 1 (`web/`)**: zamieniono 26× `innerHTML = ''` → `replaceChildren()`, dodano **Biome** (`web/biome.json`) i **Vitest** (`web/src/ui/theme.test.ts`), wpięto oba kroki w `scripts/qa-gate.ps1` (`[1/8]`–`[8/8]`).
