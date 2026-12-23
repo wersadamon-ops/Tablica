@@ -9,15 +9,19 @@ on:
         default: ""
   push:
     branches: [main]
-    paths:
-      - "Cargo.toml"
+
+permissions:
+  contents: write
 
 jobs:
   release:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.event.head_commit.message, '[skip ci]')
     runs-on: windows-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: true
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -32,14 +36,38 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
 
-      - name: Read version from Cargo.toml
+      - name: Resolve and auto-bump version
         id: ver
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
         run: |
-          $text = Get-Content -Raw Cargo.toml
-          $m = [regex]::Match($text, '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"\s*$')
+          $text = [System.IO.File]::ReadAllText("Cargo.toml", [System.Text.Encoding]::UTF8)
+          $m = [regex]::Match($text, '(?m)^version\s*=\s*"(\d+)\.(\d+)\.(\d+)"\s*$')
           if (-not $m.Success) { throw "Cannot find version in Cargo.toml" }
-          $v = $m.Groups[1].Value
+          $major = [int]$m.Groups[1].Value
+          $minor = [int]$m.Groups[2].Value
+          $patch = [int]$m.Groups[3].Value
+          $v = "$major.$minor.$patch"
+
+          gh release view "v$v" --repo wersadamon-ops/Tablica-Releases 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            $patch++
+            $v = "$major.$minor.$patch"
+            $updated = [regex]::Replace(
+              $text,
+              '(?m)^version\s*=\s*"\d+\.\d+\.\d+"\s*$',
+              "version = `"$v`"",
+              1
+            )
+            [System.IO.File]::WriteAllText("Cargo.toml", $updated, (New-Object System.Text.UTF8Encoding($false)))
+            git config user.name "github-actions[bot]"
+            git config user.email "github-actions[bot]@users.noreply.github.com"
+            git add Cargo.toml
+            git commit -m "chore: bump version to v$v [skip ci]"
+            git push origin HEAD:main
+          }
+
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Target version: v$v"
 
