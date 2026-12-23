@@ -1,0 +1,84 @@
+name: Release Tablica
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: "Opis zmian w wydaniu (opcjonalny)"
+        required: false
+        default: ""
+  push:
+    branches: [main]
+    paths:
+      - "Cargo.toml"
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: "web/package-lock.json"
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+
+      - name: Read version from Cargo.toml
+        id: ver
+        shell: pwsh
+        run: |
+          $text = Get-Content -Raw Cargo.toml
+          $m = [regex]::Match($text, '(?m)^version\s*=\s*"(\d+\.\d+\.\d+)"\s*$')
+          if (-not $m.Success) { throw "Cannot find version in Cargo.toml" }
+          $v = $m.Groups[1].Value
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Target version: v$v"
+
+      - name: Install web dependencies
+        working-directory: web
+        shell: pwsh
+        run: npm ci
+
+      - name: Build release binaries
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File installer/build-release.ps1
+
+      - name: Generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          $h1 = (Get-FileHash dist\TablicaNauczyciel.exe -Algorithm SHA256).Hash.ToLower()
+          $h2 = (Get-FileHash dist\TablicaUczen.exe -Algorithm SHA256).Hash.ToLower()
+          $content = "$h1  TablicaNauczyciel.exe`n$h2  TablicaUczen.exe`n"
+          [System.IO.File]::WriteAllText((Resolve-Path dist).Path + "\SHA256SUMS.txt", $content, (New-Object System.Text.UTF8Encoding($false)))
+
+      - name: Publish to Tablica-Releases
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          NOTES: ${{ github.event.inputs.notes }}
+        run: |
+          $ver = "${{ steps.ver.outputs.version }}"
+          $tag = "v$ver"
+          $notes = if ([string]::IsNullOrWhiteSpace($env:NOTES)) { "Automatyczne wydanie Tablica $tag" } else { $env:NOTES }
+          $assets = @(
+            "dist\TablicaNauczyciel.exe",
+            "dist\TablicaNauczyciel-Instalator.exe",
+            "dist\TablicaUczen.exe",
+            "dist\TablicaUczen-Instalator.exe",
+            "dist\SHA256SUMS.txt"
+          )
+          $exists = gh release view $tag --repo wersadamon-ops/Tablica-Releases 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $tag @assets --repo wersadamon-ops/Tablica-Releases --clobber
+          } else {
+            gh release create $tag @assets --repo wersadamon-ops/Tablica-Releases --title "Tablica $tag" --notes $notes
+          }
