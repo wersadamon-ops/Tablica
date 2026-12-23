@@ -36,6 +36,15 @@ jobs:
       - name: Cache Rust build
         uses: Swatinem/rust-cache@v2
 
+      - name: Install web dependencies
+        working-directory: web
+        shell: pwsh
+        run: npm ci
+
+      - name: Run QA Gate
+        shell: pwsh
+        run: powershell -ExecutionPolicy Bypass -File scripts/qa-gate.ps1
+
       - name: Resolve and auto-bump version
         id: ver
         shell: pwsh
@@ -70,11 +79,6 @@ jobs:
 
           "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           Write-Host "Target version: v$v"
-
-      - name: Install web dependencies
-        working-directory: web
-        shell: pwsh
-        run: npm ci
 
       - name: Build release binaries
         shell: pwsh

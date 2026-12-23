@@ -2,6 +2,7 @@ use serde::Deserialize;
 use std::path::Path;
 use std::time::Duration;
 use tablica_protocol::crypto::sha256_hex;
+use tablica_server::state::SharedState;
 
 pub const GITHUB_RELEASES_API_URL: &str =
     "https://api.github.com/repos/wersadamon-ops/Tablica-Releases/releases/latest";
@@ -83,6 +84,7 @@ pub fn build_teacher_swap_cmd(current_exe: &Path, staged_exe: &Path) -> String {
         format!("set \"TARGET={cur}\""),
         format!("set \"STAGED={staged}\""),
         "for /L %%I in (1,1,20) do (".to_string(),
+        "  copy /Y \"%TARGET%\" \"%TARGET%.bak\" >nul 2>&1".to_string(),
         "  move /Y \"%STAGED%\" \"%TARGET%\" >nul 2>&1 && goto :launch".to_string(),
         "  timeout /t 1 /nobreak >nul".to_string(),
         ")".to_string(),
@@ -95,7 +97,10 @@ pub fn build_teacher_swap_cmd(current_exe: &Path, staged_exe: &Path) -> String {
     .join("\r\n")
 }
 
-pub fn spawn_background_self_update_check(shutdown_tx: tokio::sync::watch::Sender<bool>) {
+pub fn spawn_background_self_update_check(
+    state: SharedState,
+    shutdown_tx: tokio::sync::watch::Sender<bool>,
+) {
     let Ok(current_exe) = std::env::current_exe() else {
         return;
     };
@@ -105,13 +110,14 @@ pub fn spawn_background_self_update_check(shutdown_tx: tokio::sync::watch::Sende
 
     tokio::spawn(async move {
         tokio::time::sleep(Duration::from_secs(8)).await;
-        if let Err(err) = check_and_apply_update(&current_exe, &shutdown_tx).await {
+        if let Err(err) = check_and_apply_update(&state, &current_exe, &shutdown_tx).await {
             tracing::debug!(error = %err, "Self-update TablicaNauczyciel pominięty");
         }
     });
 }
 
 async fn check_and_apply_update(
+    state: &SharedState,
     current_exe: &Path,
     shutdown_tx: &tokio::sync::watch::Sender<bool>,
 ) -> anyhow::Result<()> {
@@ -190,6 +196,25 @@ async fn check_and_apply_update(
     let staged_exe = current_exe.with_extension("exe.new");
     tokio::fs::write(&staged_exe, &bytes).await?;
 
+    let mut waited_logged = false;
+    loop {
+        if shutdown_tx.is_closed() {
+            return Ok(());
+        }
+        let has_online_students = state.read().await.agents.values().any(|a| a.summary.online);
+        if !has_online_students {
+            break;
+        }
+        if !waited_logged {
+            tracing::info!(
+                latest = %release.tag_name,
+                "Nowa wersja pobrana — czekam na zakończenie lekcji przed restartem"
+            );
+            waited_logged = true;
+        }
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    }
+
     let script_path = std::env::temp_dir().join("tablica-teacher-self-update.cmd");
     let script = build_teacher_swap_cmd(current_exe, &staged_exe);
     tokio::fs::write(&script_path, script.as_bytes()).await?;
@@ -249,6 +274,8 @@ mod tests {
         );
         assert!(cmd.contains(r"C:\Apps\TablicaNauczyciel.exe"));
         assert!(cmd.contains(r"C:\Apps\TablicaNauczyciel.exe.new"));
+        assert!(cmd.contains("copy /Y"));
+        assert!(cmd.contains(".bak"));
         assert!(cmd.contains("move /Y"));
     }
 }

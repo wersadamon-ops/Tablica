@@ -347,7 +347,7 @@ async fn run_server() -> Result<()> {
         teacher_host.clone(),
     )?));
 
-    let router = build_router(app_state);
+    let router = build_router(app_state.clone());
 
     let udp_sha = cert_sha256.clone();
     let udp_host = teacher_host.clone();
@@ -398,7 +398,7 @@ async fn run_server() -> Result<()> {
     let tls_acceptor = TlsAcceptor::from(tls_materials.server_config);
 
     let (shutdown_tx, mut shutdown_rx) = tokio::sync::watch::channel(false);
-    self_updater::spawn_background_self_update_check(shutdown_tx.clone());
+    self_updater::spawn_background_self_update_check(app_state.clone(), shutdown_tx.clone());
     let tray_handle = if !has_flag_or_env("--no-tray", "TABLICA_NO_TRAY") {
         let callbacks = tray::TrayCallbacks {
             ui_url: tray_ui_url.unwrap_or_else(|| format!("https://127.0.0.1:{tls_port}")),
