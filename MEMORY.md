@@ -4,9 +4,10 @@ Ostatnia aktualizacja: **2026-12-24**
 Pełne archiwum historii: [docs/archive/MEMORY_ARCHIVE.md](docs/archive/MEMORY_ARCHIVE.md)
 
 ## Aktualny stan
-- **Wersja:** `4.2.8` (`Cargo.toml` + `project.manifest.json`).
+- **Wersja:** `4.2.9` (`Cargo.toml` + `project.manifest.json`).
 - **Stos:** Rust (`crates/protocol`, `crates/agent`, `crates/server`, Win32) + TypeScript/Vite/Biome/Vitest (`web/`).
-- **Ostatnie wydanie (`v4.2.8`):** rozszerzenie bariery okien (`compute_clamped_window_rect`) o dolną i górną krawędź obszaru roboczego (`mi.rcWork.bottom`/`top`), dzięki czemu okna programów nie mogą chować się ani za sidebarem po prawej, ani pod paskiem zadań Windows na dole.
+- **Ostatnie wydanie (`v4.2.9`):** domknięcie bariery okien o lewą krawędź obszaru roboczego (`target_left = work_rc.left - shadow`) w obu sidebarach — okna nie mogą chować się poza żadną z 4 krawędzi ekranu.
+- **Poprzednie wydanie (`v4.2.8`):** rozszerzenie bariery okien (`compute_clamped_window_rect`) o dolną i górną krawędź obszaru roboczego (`mi.rcWork.bottom`/`top`), dzięki czemu okna programów nie mogą chować się ani za sidebarem po prawej, ani pod paskiem zadań Windows na dole.
 - **Poprzednie wydanie (`v4.2.7`):** twarda bariera okien dla obu sidebarów (`student_sidebar.rs`, `teacher_sidebar.rs`, `student_hud.rs`): `compute_clamped_window_rect` + `SetWinEventHook` (`MOVESIZEEND`, `FOREGROUND`, `OBJECT_SHOW`, `OBJECT_LOCATIONCHANGE`) oraz `EnumWindows` po `position_appbar` i re-rejestracja AppBar na `TaskbarCreated` — okna programów nie mogą chować się za sidebarem (tolerancja 7 px cienia DWM).
 - **Poprzednie wydanie (`v4.2.6`):** większe, delikatne (niepogrubione `1.45px`) ikony konturowe i lekkie czcionki `Regular 400` w obu sidebarach (`student_sidebar.rs`, `teacher_sidebar.rs`, `student_hud.rs`); lista kroków ucznia domyślnie zwinięta do kafelka `Steps` w sidebarze i wysuwana jako flyout obok niego.
 - **Poprzednie wydanie (`v4.2.5`):** jednolity system wizualny **Kyoto Tactile** (Washi `#F5F5F7` / Sumi `#1D1F24` / Switch Cyan-Blue / Jade Mint / Amber Coral / Joy-Con Red) w `web/src/styles/tokens.css`, `01-base-topbar.css`, `student_sidebar.rs` oraz `teacher_sidebar.rs`.

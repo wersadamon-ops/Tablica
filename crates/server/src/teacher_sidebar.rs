@@ -863,16 +863,20 @@ pub fn compute_clamped_window_rect(
 
     let mut new_left = win_rc.left;
     let mut new_w = w;
+    let target_left = work_rc.left - shadow;
     let target_right = work_rc.right.min(sidebar_left) + shadow;
-    if win_rc.right > target_right + 1 {
-        let avail_w = (target_right - work_rc.left).max(200);
-        if w <= avail_w {
-            new_left = (target_right - w).max(work_rc.left);
-        } else {
-            new_left = work_rc.left;
-            if resizable {
-                new_w = avail_w;
-            }
+    let avail_w = (target_right - target_left).max(200);
+    if w > avail_w {
+        new_left = target_left;
+        if resizable {
+            new_w = avail_w;
+        }
+    } else {
+        if new_left < target_left - 1 {
+            new_left = target_left;
+        }
+        if new_left + new_w > target_right + 1 {
+            new_left = (target_right - new_w).max(target_left);
         }
     }
 
@@ -1477,6 +1481,17 @@ mod tests {
             bottom: 700,
         };
         assert_eq!(compute_clamped_window_rect(ok, work, 1212, true), None);
+
+        let off_left = RECT {
+            left: -200,
+            top: 80,
+            right: 600,
+            bottom: 700,
+        };
+        let clamped_left =
+            compute_clamped_window_rect(off_left, work, 1212, true).expect("clamped_left");
+        assert_eq!(clamped_left.left, -7);
+        assert_eq!(clamped_left.right, 793);
 
         let overlap = RECT {
             left: 600,
