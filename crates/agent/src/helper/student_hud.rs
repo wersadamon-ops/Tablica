@@ -905,6 +905,10 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
     // SAFETY: Zarejestruj natywny dokowany AppBar po prawej stronie i skrót `Ctrl+Alt+H`.
     unsafe {
         if !sidebar_hwnd.is_invalid() {
+            let taskbar_msg = windows::Win32::UI::WindowsAndMessaging::RegisterWindowMessageW(
+                windows::core::w!("TaskbarCreated"),
+            );
+            WM_STUDENT_TASKBAR_CREATED.store(taskbar_msg, Ordering::Release);
             let w = crate::helper::student_sidebar::scaled_sidebar_width(
                 sidebar_hwnd,
                 state.sidebar_collapsed.load(Ordering::SeqCst),
@@ -2711,6 +2715,9 @@ fn handle_sidebar_click(
     }
 }
 
+static WM_STUDENT_TASKBAR_CREATED: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
+
 unsafe extern "system" fn sidebar_wnd_proc(
     hwnd: HWND,
     msg: u32,
@@ -2719,9 +2726,19 @@ unsafe extern "system" fn sidebar_wnd_proc(
 ) -> LRESULT {
     use crate::helper::student_sidebar::{
         compute_sidebar_slots, handle_appbar_callback, hit_test_slot, make_sidebar_font,
-        paint_sidebar_hdc, position_appbar, scaled_sidebar_width, unregister_appbar,
-        WM_APP_APPBAR_CB,
+        paint_sidebar_hdc, position_appbar, register_appbar, scaled_sidebar_width,
+        unregister_appbar, WM_APP_APPBAR_CB,
     };
+
+    let taskbar_created = WM_STUDENT_TASKBAR_CREATED.load(Ordering::Acquire);
+    if taskbar_created != 0 && msg == taskbar_created {
+        if let Some(state) = GLOBAL_HUD_STATE.get() {
+            let w = scaled_sidebar_width(hwnd, state.sidebar_collapsed.load(Ordering::SeqCst));
+            register_appbar(hwnd, w);
+            let _ = InvalidateRect(hwnd, None, false);
+        }
+        return LRESULT(0);
+    }
 
     match msg {
         WM_APP_APPBAR_CB => {

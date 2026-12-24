@@ -7,23 +7,33 @@
 //! nie jest zasłaniane.
 
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicI32, AtomicIsize, Ordering};
+use std::sync::{Mutex, OnceLock};
 use tiny_skia::{
     Color, FillRule, GradientStop, LineCap, LineJoin, LinearGradient, Paint, Path, PathBuilder,
     Pixmap, Point, Rect as SkRect, Shader, SpreadMode, Stroke, Transform,
 };
 use windows::core::PCWSTR;
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT};
+use windows::Win32::Foundation::{BOOL, COLORREF, HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, CreateFontW, DeleteDC, DeleteObject, DrawTextW,
-    SelectObject, SetBkMode, SetTextColor, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
-    DT_CENTER, DT_SINGLELINE, DT_VCENTER, HDC, HFONT, HGDIOBJ, SRCCOPY, TRANSPARENT,
+    GetMonitorInfoW, MonitorFromWindow, SelectObject, SetBkMode, SetTextColor, BITMAPINFO,
+    BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS, DT_CENTER, DT_SINGLELINE, DT_VCENTER, HDC, HFONT,
+    HGDIOBJ, MONITORINFO, MONITOR_DEFAULTTONEAREST, SRCCOPY, TRANSPARENT,
 };
+use windows::Win32::System::Threading::GetCurrentProcessId;
+use windows::Win32::UI::Accessibility::{SetWinEventHook, UnhookWinEvent, HWINEVENTHOOK};
 use windows::Win32::UI::Shell::{
     SHAppBarMessage, ABE_RIGHT, ABM_NEW, ABM_QUERYPOS, ABM_REMOVE, ABM_SETPOS, APPBARDATA,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetSystemMetrics, SetWindowPos, ShowWindow, HWND_TOPMOST, SM_CXSCREEN, SM_CYSCREEN,
-    SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE,
+    EnumWindows, GetClassNameW, GetSystemMetrics, GetWindowLongPtrW, GetWindowRect,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, IsZoomed, SetWindowPos, ShowWindow,
+    EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_SHOW, EVENT_SYSTEM_FOREGROUND,
+    EVENT_SYSTEM_MOVESIZEEND, EVENT_SYSTEM_MOVESIZESTART, GWL_EXSTYLE, GWL_STYLE, HWND_TOPMOST,
+    OBJID_WINDOW, SM_CXSCREEN, SM_CYSCREEN, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOZORDER,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOWNOACTIVATE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
+    WS_CHILD, WS_EX_TOOLWINDOW, WS_THICKFRAME,
 };
 
 /// Komunikat zwrotny `AppBar` wysyłany przez powłokę Windows (`ABN_FULLSCREENAPP`, `ABN_POSCHANGED`).
@@ -114,6 +124,230 @@ fn get_window_dpi(hwnd: HWND) -> i32 {
     96
 }
 
+static SIDEBAR_GUARD_HWND: AtomicIsize = AtomicIsize::new(0);
+static SIDEBAR_GUARD_LEFT: AtomicI32 = AtomicI32::new(0);
+static ACTIVE_MOVESIZE_HWND: AtomicIsize = AtomicIsize::new(0);
+
+fn guard_hooks() -> &'static Mutex<Vec<isize>> {
+    static HOOKS: OnceLock<Mutex<Vec<isize>>> = OnceLock::new();
+    HOOKS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+/// Oblicza nową pozycję okna tak, aby nie wchodziło pod dokowany sidebar przy prawej krawędzi.
+/// Zwraca `None`, jeśli okno już mieści się w obszarze roboczym.
+pub fn compute_clamped_window_rect(
+    win_rc: RECT,
+    work_left: i32,
+    sidebar_left: i32,
+    resizable: bool,
+) -> Option<RECT> {
+    const SHADOW_PAD: i32 = 7;
+    let target_right = sidebar_left + if resizable { SHADOW_PAD } else { 0 };
+    if win_rc.right <= target_right + 1 {
+        return None;
+    }
+    let w = (win_rc.right - win_rc.left).max(1);
+    let h = (win_rc.bottom - win_rc.top).max(1);
+    let avail_w = (target_right - work_left).max(200);
+    let (new_left, new_w) = if w <= avail_w {
+        ((target_right - w).max(work_left), w)
+    } else if resizable {
+        (work_left, avail_w)
+    } else {
+        (work_left, w)
+    };
+    Some(RECT {
+        left: new_left,
+        top: win_rc.top,
+        right: new_left + new_w,
+        bottom: win_rc.top + h,
+    })
+}
+
+fn is_shell_window_class(class_name: &str) -> bool {
+    matches!(
+        class_name,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "Progman"
+            | "WorkerW"
+            | "NotifyIconOverflowWindow"
+            | "TopLevelWindowForOverflowXamlIsland"
+    )
+}
+
+fn clamp_window_if_overlapping(target: HWND) {
+    let sidebar_raw = SIDEBAR_GUARD_HWND.load(Ordering::Acquire);
+    let sidebar_left = SIDEBAR_GUARD_LEFT.load(Ordering::Acquire);
+    if sidebar_raw == 0 || sidebar_left <= 0 || target.is_invalid() {
+        return;
+    }
+    let sidebar_hwnd = HWND(sidebar_raw as *mut c_void);
+    if target == sidebar_hwnd {
+        return;
+    }
+    unsafe {
+        if !IsWindowVisible(sidebar_hwnd).as_bool()
+            || !IsWindowVisible(target).as_bool()
+            || IsIconic(target).as_bool()
+            || IsZoomed(target).as_bool()
+        {
+            return;
+        }
+        let style = GetWindowLongPtrW(target, GWL_STYLE) as u32;
+        let ex_style = GetWindowLongPtrW(target, GWL_EXSTYLE) as u32;
+        if (style & WS_CHILD.0) != 0 || (ex_style & WS_EX_TOOLWINDOW.0) != 0 {
+            return;
+        }
+        let mut pid = 0u32;
+        let _ = GetWindowThreadProcessId(target, Some(&mut pid));
+        if pid == 0 || pid == GetCurrentProcessId() {
+            return;
+        }
+        let mut cls_buf = [0u16; 128];
+        let cls_len = GetClassNameW(target, &mut cls_buf);
+        if cls_len > 0 {
+            let cls = String::from_utf16_lossy(&cls_buf[..cls_len as usize]);
+            if is_shell_window_class(&cls) {
+                return;
+            }
+        }
+        let mon_target = MonitorFromWindow(target, MONITOR_DEFAULTTONEAREST);
+        let mon_sidebar = MonitorFromWindow(sidebar_hwnd, MONITOR_DEFAULTTONEAREST);
+        if mon_target != mon_sidebar {
+            return;
+        }
+        let mut mi = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if !GetMonitorInfoW(mon_sidebar, &mut mi).as_bool() {
+            return;
+        }
+        let mut rc = RECT::default();
+        if GetWindowRect(target, &mut rc).is_err() {
+            return;
+        }
+        if rc.left <= mi.rcMonitor.left
+            && rc.top <= mi.rcMonitor.top
+            && rc.right >= mi.rcMonitor.right
+            && rc.bottom >= mi.rcMonitor.bottom
+        {
+            return;
+        }
+        let resizable = (style & WS_THICKFRAME.0) != 0;
+        if let Some(new_rc) =
+            compute_clamped_window_rect(rc, mi.rcWork.left, sidebar_left, resizable)
+        {
+            let _ = SetWindowPos(
+                target,
+                HWND::default(),
+                new_rc.left,
+                new_rc.top,
+                new_rc.right - new_rc.left,
+                new_rc.bottom - new_rc.top,
+                SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS,
+            );
+        }
+    }
+}
+
+unsafe extern "system" fn enum_windows_clamp_proc(hwnd: HWND, _lparam: LPARAM) -> BOOL {
+    clamp_window_if_overlapping(hwnd);
+    BOOL(1)
+}
+
+fn clamp_all_windows_for_sidebar() {
+    unsafe {
+        let _ = EnumWindows(Some(enum_windows_clamp_proc), LPARAM(0));
+    }
+}
+
+unsafe extern "system" fn sidebar_win_event_proc(
+    _hook: HWINEVENTHOOK,
+    event: u32,
+    hwnd: HWND,
+    id_object: i32,
+    id_child: i32,
+    _id_event_thread: u32,
+    _event_time: u32,
+) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    match event {
+        EVENT_SYSTEM_MOVESIZESTART => {
+            ACTIVE_MOVESIZE_HWND.store(hwnd.0 as isize, Ordering::Release);
+        }
+        EVENT_SYSTEM_MOVESIZEEND => {
+            ACTIVE_MOVESIZE_HWND.store(0, Ordering::Release);
+            clamp_window_if_overlapping(hwnd);
+        }
+        EVENT_SYSTEM_FOREGROUND => {
+            clamp_window_if_overlapping(hwnd);
+        }
+        EVENT_OBJECT_SHOW if id_object == OBJID_WINDOW.0 && id_child == 0 => {
+            clamp_window_if_overlapping(hwnd);
+        }
+        EVENT_OBJECT_LOCATIONCHANGE
+            if id_object == OBJID_WINDOW.0
+                && id_child == 0
+                && hwnd.0 as isize != ACTIVE_MOVESIZE_HWND.load(Ordering::Acquire) =>
+        {
+            clamp_window_if_overlapping(hwnd);
+        }
+        _ => {}
+    }
+}
+
+fn install_guard_hooks() {
+    let mut hooks = match guard_hooks().lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    if !hooks.is_empty() {
+        return;
+    }
+    let flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+    let ranges = [
+        (EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZEEND),
+        (EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND),
+        (EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW),
+        (EVENT_OBJECT_LOCATIONCHANGE, EVENT_OBJECT_LOCATIONCHANGE),
+    ];
+    unsafe {
+        for (min_ev, max_ev) in ranges {
+            let h = SetWinEventHook(
+                min_ev,
+                max_ev,
+                None,
+                Some(sidebar_win_event_proc),
+                0,
+                0,
+                flags,
+            );
+            if !h.is_invalid() {
+                hooks.push(h.0 as isize);
+            }
+        }
+    }
+}
+
+fn uninstall_guard_hooks() {
+    let mut hooks = match guard_hooks().lock() {
+        Ok(g) => g,
+        Err(_) => return,
+    };
+    unsafe {
+        for raw in hooks.drain(..) {
+            let _ = UnhookWinEvent(HWINEVENTHOOK(raw as *mut c_void));
+        }
+    }
+    SIDEBAR_GUARD_HWND.store(0, Ordering::Release);
+    SIDEBAR_GUARD_LEFT.store(0, Ordering::Release);
+    ACTIVE_MOVESIZE_HWND.store(0, Ordering::Release);
+}
+
 /// Rejestruje okno jako natywny Windows `AppBar` przy prawej krawędzi ekranu (`ABE_RIGHT`).
 pub fn register_appbar(hwnd: HWND, width: i32) {
     if hwnd.is_invalid() {
@@ -130,6 +364,8 @@ pub fn register_appbar(hwnd: HWND, width: i32) {
     unsafe {
         SHAppBarMessage(ABM_NEW, &mut abd);
     }
+    SIDEBAR_GUARD_HWND.store(hwnd.0 as isize, Ordering::Release);
+    install_guard_hooks();
     position_appbar(hwnd, width);
 }
 
@@ -160,6 +396,9 @@ pub fn position_appbar(hwnd: HWND, width: i32) {
         abd.rc.left = abd.rc.right - w;
         SHAppBarMessage(ABM_SETPOS, &mut abd);
 
+        SIDEBAR_GUARD_HWND.store(hwnd.0 as isize, Ordering::Release);
+        SIDEBAR_GUARD_LEFT.store(abd.rc.left, Ordering::Release);
+
         let final_h = (abd.rc.bottom - abd.rc.top).max(120);
         let _ = SetWindowPos(
             hwnd,
@@ -170,11 +409,13 @@ pub fn position_appbar(hwnd: HWND, width: i32) {
             final_h,
             SWP_NOACTIVATE | SWP_SHOWWINDOW,
         );
+        clamp_all_windows_for_sidebar();
     }
 }
 
 /// Wyrejestrowuje `AppBar`, przywracając systemowi pełny obszar roboczy pulpitu.
 pub fn unregister_appbar(hwnd: HWND) {
+    uninstall_guard_hooks();
     if hwnd.is_invalid() {
         return;
     }
@@ -1261,5 +1502,63 @@ mod tests {
             assert_eq!(pm.height(), 768);
             assert!(pm.data().iter().any(|&b| b != 0));
         }
+    }
+
+    #[test]
+    fn compute_clamped_window_rect_keeps_windows_clear_of_sidebar() {
+        let ok = RECT {
+            left: 100,
+            top: 50,
+            right: 900,
+            bottom: 700,
+        };
+        assert_eq!(compute_clamped_window_rect(ok, 0, 1212, true), None);
+
+        // Tolerancja cienia DWM (7 px) dla okna z WS_THICKFRAME.
+        let shadow_edge = RECT {
+            left: 400,
+            top: 50,
+            right: 1219,
+            bottom: 700,
+        };
+        assert_eq!(
+            compute_clamped_window_rect(shadow_edge, 0, 1212, true),
+            None
+        );
+
+        // Okno wystające za sidebar zostaje przesunięte w lewo bez zmiany rozmiaru.
+        let overlap = RECT {
+            left: 600,
+            top: 80,
+            right: 1280,
+            bottom: 720,
+        };
+        let clamped = compute_clamped_window_rect(overlap, 0, 1212, true).expect("clamped");
+        assert_eq!(clamped.right, 1219);
+        assert_eq!(clamped.left, 1219 - 680);
+        assert_eq!(clamped.top, 80);
+        assert_eq!(clamped.bottom, 720);
+
+        // Okno szersze niż obszar roboczy i resizable -> zwężone i dosunięte do work_left.
+        let too_wide = RECT {
+            left: 100,
+            top: 40,
+            right: 1400,
+            bottom: 700,
+        };
+        let clamped_wide = compute_clamped_window_rect(too_wide, 0, 1212, true).expect("wide");
+        assert_eq!(clamped_wide.left, 0);
+        assert_eq!(clamped_wide.right, 1219);
+
+        // Okno nierozszerzalne szersze niż obszar -> tylko przesunięte do work_left.
+        let fixed_wide = RECT {
+            left: 100,
+            top: 40,
+            right: 1400,
+            bottom: 700,
+        };
+        let clamped_fixed = compute_clamped_window_rect(fixed_wide, 0, 1212, false).expect("fixed");
+        assert_eq!(clamped_fixed.left, 0);
+        assert_eq!(clamped_fixed.right, 1300);
     }
 }
