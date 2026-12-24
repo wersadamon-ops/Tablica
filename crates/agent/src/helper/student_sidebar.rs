@@ -86,6 +86,7 @@ pub struct SidebarSnapshot {
     pub is_moderator: bool,
     pub hand_raised: bool,
     pub hand_queue_pos: u32,
+    pub caps_lock_on: bool,
 }
 
 /// Zwraca skalowaną szerokość sidebara w pikselach fizycznych na podstawie DPI okna.
@@ -1089,7 +1090,7 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
     }
 
     let slots = compute_sidebar_slots(h as i32, w as i32, snap);
-    for (id, rc) in slots {
+    for &(id, rc) in &slots {
         let hovered = snap.hovered_slot == Some(id);
         let pressed = snap.pressed_slot == Some(id);
         match id {
@@ -1216,6 +1217,31 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                     _ => rgba_u8(28, 30, 38, 255),
                 };
                 draw_vector_icon(&mut pixmap, id, &rc, icon_col, snap);
+            }
+        }
+    }
+
+    if !snap.collapsed && snap.caps_lock_on {
+        if let Some((_, brand_rc)) = slots.iter().find(|(id, _)| *id == SidebarSlotId::Brand) {
+            let cap_rc = RECT {
+                left: (brand_rc.left + 2).max(2),
+                top: (brand_rc.bottom - 14).max(brand_rc.top),
+                right: (brand_rc.right - 2).min(width as i32 - 2),
+                bottom: brand_rc.bottom,
+            };
+            let mut paint = Paint {
+                anti_alias: true,
+                ..Default::default()
+            };
+            paint.set_color(rgba_u8(245, 158, 11, 255));
+            if let Some(p) = rounded_rect_path(
+                cap_rc.left as f32,
+                cap_rc.top as f32,
+                (cap_rc.right - cap_rc.left) as f32,
+                (cap_rc.bottom - cap_rc.top) as f32,
+                4.0,
+            ) {
+                pixmap.fill_path(&p, &paint, FillRule::Winding, Transform::identity(), None);
             }
         }
     }
@@ -1414,6 +1440,28 @@ pub unsafe fn paint_sidebar_hdc(
                 }
                 _ => {}
             }
+        }
+    }
+
+    if !snap.collapsed && snap.caps_lock_on {
+        let slots = compute_sidebar_slots(h, w, snap);
+        if let Some((_, brand_rc)) = slots.iter().find(|(id, _)| *id == SidebarSlotId::Brand) {
+            let mut trc = RECT {
+                left: (brand_rc.left + 2).max(2),
+                top: (brand_rc.bottom - 14).max(brand_rc.top),
+                right: (brand_rc.right - 2).min(w - 2),
+                bottom: brand_rc.bottom,
+            };
+            let old_f = SelectObject(mem_dc, HGDIOBJ(font_badge.0));
+            SetTextColor(mem_dc, COLORREF(0x00FF_FFFF));
+            let mut buf: Vec<u16> = "CAPS".encode_utf16().collect();
+            DrawTextW(
+                mem_dc,
+                &mut buf,
+                &mut trc,
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+            );
+            SelectObject(mem_dc, old_f);
         }
     }
 
@@ -1635,5 +1683,15 @@ mod tests {
             compute_clamped_window_rect(fixed_wide, work, 1212, false).expect("fixed");
         assert_eq!(clamped_fixed.left, 0);
         assert_eq!(clamped_fixed.right, 1300);
+    }
+
+    #[test]
+    fn render_sidebar_pixmap_shows_caps_lock_badge_difference() {
+        let mut snap = sample_snapshot(false);
+        snap.caps_lock_on = false;
+        let pm_off = render_sidebar_pixmap(68, 768, &snap).expect("pixmap off");
+        snap.caps_lock_on = true;
+        let pm_on = render_sidebar_pixmap(68, 768, &snap).expect("pixmap on");
+        assert_ne!(pm_off.data(), pm_on.data());
     }
 }

@@ -2582,6 +2582,12 @@ fn build_sidebar_snapshot(
         is_moderator: state.is_moderator.load(Ordering::SeqCst),
         hand_raised: state.hand_raised.load(Ordering::SeqCst),
         hand_queue_pos: state.hand_queue_pos.load(Ordering::SeqCst),
+        caps_lock_on: unsafe {
+            (windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(
+                windows::Win32::UI::Input::KeyboardAndMouse::VK_CAPITAL.0 as i32,
+            ) & 1)
+                != 0
+        },
     }
 }
 

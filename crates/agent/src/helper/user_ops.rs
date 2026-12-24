@@ -1383,10 +1383,117 @@ fn apply_user_session_personalization_selective(
     }
 }
 
+const SPI_SETSONAR_CODE: u32 = 0x101D;
+
+fn junior_ergonomics_dword_entries() -> &'static [(&'static str, &'static str, u32)] {
+    &[
+        (r"Control Panel\Accessibility", "DynamicScrollbars", 0),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            "DisallowShaking",
+            1,
+        ),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            "SnapAssist",
+            0,
+        ),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            "ShowTaskViewButton",
+            0,
+        ),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            "TaskbarDa",
+            0,
+        ),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced",
+            "TaskbarMn",
+            0,
+        ),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\PushNotifications",
+            "ToastEnabled",
+            0,
+        ),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
+            "SubscribedContent-338389Enabled",
+            0,
+        ),
+        (
+            r"Software\Microsoft\Windows\CurrentVersion\ContentDeliveryManager",
+            "SoftLandingEnabled",
+            0,
+        ),
+        (
+            r"Software\Policies\Google\Chrome",
+            "DefaultNotificationsSetting",
+            2,
+        ),
+        (
+            r"Software\Policies\Microsoft\Edge",
+            "DefaultNotificationsSetting",
+            2,
+        ),
+    ]
+}
+
+fn junior_ergonomics_sz_entries() -> &'static [(&'static str, &'static str, &'static str)] {
+    &[
+        (r"Control Panel\Accessibility\StickyKeys", "Flags", "506"),
+        (
+            r"Control Panel\Accessibility\Keyboard Response",
+            "Flags",
+            "122",
+        ),
+        (r"Control Panel\Accessibility\ToggleKeys", "Flags", "58"),
+    ]
+}
+
+/// Stosuje idempotentny pakiet ergonomii Windows dla szkoły podstawowej:
+/// wyłącza StickyKeys/FilterKeys/ToggleKeys, Aero Shake, Snap Assist, Task View,
+/// widżety i czat na pasku zadań, powiadomienia systemowe i z przeglądarek,
+/// włącza zawsze widoczne paski przewijania oraz lokalizację kursora po `Ctrl`.
+pub fn apply_junior_classroom_ergonomics() {
+    for &(subkey, name, value) in junior_ergonomics_sz_entries() {
+        if let Ok(key) = hkcu_create_key(subkey) {
+            hkcu_set_sz(&key, name, value);
+        }
+    }
+    for &(subkey, name, value) in junior_ergonomics_dword_entries() {
+        if let Ok(key) = hkcu_create_key(subkey) {
+            hkcu_set_dword(&key, name, value);
+        }
+    }
+    // SAFETY: `SPI_SETSONAR` (`0x101D`) przyjmuje flagę bool jako wartość wskaźnika.
+    unsafe {
+        let _ = SystemParametersInfoW(
+            SYSTEM_PARAMETERS_INFO_ACTION(SPI_SETSONAR_CODE),
+            0,
+            Some(std::ptr::dangling_mut::<std::ffi::c_void>()),
+            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0x01 | 0x02),
+        );
+        let policy_w = wide_nul("Policy");
+        let _ = SendMessageTimeoutW(
+            HWND_BROADCAST,
+            WM_SETTINGCHANGE,
+            WPARAM(0),
+            LPARAM(policy_w.as_ptr() as isize),
+            SMTO_ABORTIFHUNG,
+            100,
+            None,
+        );
+    }
+}
+
 /// Stosuje w aktywnej sesji ucznia (`HKCU` + na żywo bez wylogowania przez `SystemParametersInfoW`)
 /// tryb jasny, granatową tapetę oraz czarny kursor myszy rozmiaru 5 (96 px).
 /// Odblokowanie personalizacji zdejmuje blokady motywu/tapety, lecz pozostawia rozmiar kursora 5 na stałe.
 pub fn apply_user_session_personalization(locked: bool) {
+    apply_junior_classroom_ergonomics();
     reset_drift_backoff();
     if locked {
         apply_user_session_personalization_selective(true, true, true);
@@ -1547,5 +1654,27 @@ mod tests {
             Some(now - Duration::from_secs(3600)),
             now
         ));
+    }
+
+    #[test]
+    fn junior_ergonomics_constants_and_entries_are_valid() {
+        assert_eq!(SPI_SETSONAR_CODE, 0x101D);
+        let sz = junior_ergonomics_sz_entries();
+        assert!(sz
+            .iter()
+            .any(|&(k, n, v)| k.ends_with("StickyKeys") && n == "Flags" && v == "506"));
+        let dwords = junior_ergonomics_dword_entries();
+        assert!(dwords
+            .iter()
+            .any(|&(_, n, v)| n == "DynamicScrollbars" && v == 0));
+        assert!(dwords
+            .iter()
+            .any(|&(_, n, v)| n == "DisallowShaking" && v == 1));
+        assert!(dwords
+            .iter()
+            .any(|&(_, n, v)| n == "ShowTaskViewButton" && v == 0));
+        assert!(dwords.iter().any(|&(k, n, v)| k.ends_with("Chrome")
+            && n == "DefaultNotificationsSetting"
+            && v == 2));
     }
 }
