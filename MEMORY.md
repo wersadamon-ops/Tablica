@@ -4,9 +4,10 @@ Ostatnia aktualizacja: **2026-12-24**
 Pełne archiwum historii: [docs/archive/MEMORY_ARCHIVE.md](docs/archive/MEMORY_ARCHIVE.md)
 
 ## Aktualny stan
-- **Wersja:** `4.2.5` (`Cargo.toml` + `project.manifest.json`).
+- **Wersja:** `4.2.6` (`Cargo.toml` + `project.manifest.json`).
 - **Stos:** Rust (`crates/protocol`, `crates/agent`, `crates/server`, Win32) + TypeScript/Vite/Biome/Vitest (`web/`).
-- **Ostatnie wydanie (`v4.2.5`):** jednolity system wizualny **Kyoto Tactile** (Washi `#F5F5F7` / Sumi `#1D1F24` / Switch Cyan-Blue / Jade Mint / Amber Coral / Joy-Con Red) w `web/src/styles/tokens.css`, `01-base-topbar.css`, `student_sidebar.rs` oraz `teacher_sidebar.rs` (wektorowe ikony `tiny-skia`, focus ring, miękki cień pod kafelkami, czyste etykiety).
+- **Ostatnie wydanie (`v4.2.6`):** większe, delikatne (niepogrubione `1.45px`) ikony konturowe i lekkie czcionki `Regular 400` w obu sidebarach (`student_sidebar.rs`, `teacher_sidebar.rs`, `student_hud.rs`); lista kroków ucznia domyślnie zwinięta do kafelka `Steps` w sidebarze i wysuwana jako flyout obok niego.
+- **Poprzednie wydanie (`v4.2.5`):** jednolity system wizualny **Kyoto Tactile** (Washi `#F5F5F7` / Sumi `#1D1F24` / Switch Cyan-Blue / Jade Mint / Amber Coral / Joy-Con Red) w `web/src/styles/tokens.css`, `01-base-topbar.css`, `student_sidebar.rs` oraz `teacher_sidebar.rs`.
 - **Poprzednie wydanie (`v4.2.4`):** usunięcie pozostałości po 6 starych pływających pigułkach w `student_hud.rs` (redukcja kodu `-1626` linii), usunięcie martwych plików (`MIGRATION_MAP.md`, `tests/studio_ui_smoke.mjs`, `.gemini/skills/tablica-standards/SKILL.md`), rozszerzenie `.antigravityignore` (`Cargo.lock`, `web/package-lock.json`, `docs/archive/`, `*.map`).
 - **Poprzednie wydanie (`v4.2.3`):** naprawa przycisku „Aktualizuj teraz” (`self_updater.rs`: timeout 15s, 3 próby retry na błędy sieci/5xx, blokada współbieżnego `applying` z resetem przy błędzie; `web/src/main.ts`: natychmiastowy feedback „Pobieranie...”, toast i debounce).
 - **Poprzednie wydanie (`v4.2.1`):** podgląd ekranu w wąskim oknie (`<= 340 px`), pole `screen_blanked: bool` w protokole, status „Ekran wygaszony” zamiast fałszywego `offline`, `SetThreadExecutionState` w usłudze agenta.

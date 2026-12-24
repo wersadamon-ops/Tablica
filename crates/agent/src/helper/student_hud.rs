@@ -567,7 +567,8 @@ impl StudentHudController {
             .map(|g| (g.active, g.steps.clone()))
             .unwrap_or((false, Vec::new()));
         if !was_active || !clean.active {
-            self.state.steps_collapsed.store(false, Ordering::SeqCst);
+            // Domyślnie kroki startują zwinięte do kafelka w sidebarze ucznia.
+            self.state.steps_collapsed.store(true, Ordering::SeqCst);
         }
         if let Ok(mut checked_guard) = self.state.steps_checked.lock() {
             *checked_guard = sync_checked_steps_for_update(&prev_steps, &checked_guard, &clean);
@@ -1271,11 +1272,13 @@ fn sync_hud_windows(
         }
     }
 
-    let should_show_steps = state
+    let has_active_steps = state
         .steps_config
         .lock()
         .map(|g| g.active && !g.steps.is_empty())
         .unwrap_or(false);
+    let steps_collapsed = state.steps_collapsed.load(Ordering::SeqCst);
+    let should_show_steps = has_active_steps && !steps_collapsed;
 
     if should_show_steps {
         let dirty = state.steps_dirty.swap(false, Ordering::SeqCst);
@@ -1286,15 +1289,25 @@ fn sync_hud_windows(
                 .map(|g| g.clone())
                 .unwrap_or_default();
             let steps_ver = state.steps_version.load(Ordering::SeqCst);
-            let collapsed = state.steps_collapsed.load(Ordering::SeqCst);
             let (sw, sh) = get_primary_screen_size();
             let panel_w = STEPS_PANEL_WIDTH.min((sw - 32).max(240));
-            let desired_h = if collapsed {
-                STEPS_COLLAPSED_HEIGHT
-            } else {
-                measure_steps_layout_cached(steps_ver, &steps_cfg, panel_w, sh).desired_height
-            };
-            let (sx, sy, sw_rect, sh_rect) = compute_steps_panel_rect(sw, sh, desired_h, collapsed);
+            let desired_h =
+                measure_steps_layout_cached(steps_ver, &steps_cfg, panel_w, sh).desired_height;
+            let sb_hwnd = state
+                .sidebar_hwnd
+                .lock()
+                .ok()
+                .and_then(|g| *g)
+                .map(|raw| HWND(raw as *mut _))
+                .unwrap_or_default();
+            let sb_w = crate::helper::student_sidebar::scaled_sidebar_width(
+                sb_hwnd,
+                state.sidebar_collapsed.load(Ordering::SeqCst),
+            );
+            let sx = (sw - sb_w - panel_w - 12).max(8);
+            let sy = 60;
+            let sw_rect = panel_w;
+            let sh_rect = desired_h.clamp(120, (sh - 120).max(160));
             unsafe {
                 let _ = SetWindowPos(
                     steps_hwnd,
@@ -1305,8 +1318,7 @@ fn sync_hud_windows(
                     sh_rect,
                     SWP_SHOWWINDOW | SWP_NOACTIVATE,
                 );
-                let radius = if collapsed { 12 } else { 18 };
-                let rgn = CreateRoundRectRgn(0, 0, sw_rect + 1, sh_rect + 1, radius, radius);
+                let rgn = CreateRoundRectRgn(0, 0, sw_rect + 1, sh_rect + 1, 18, 18);
                 if !rgn.is_invalid() && SetWindowRgn(steps_hwnd, rgn, true) == 0 {
                     let _ = DeleteObject(HGDIOBJ(rgn.0));
                 }
@@ -2832,8 +2844,8 @@ unsafe extern "system" fn sidebar_wnd_proc(
                 let _ = GetClientRect(hwnd, &mut rc);
                 if let Some(state) = GLOBAL_HUD_STATE.get() {
                     let snap = build_sidebar_snapshot(state);
-                    let f_small = make_sidebar_font(12, 700);
-                    let f_badge = make_sidebar_font(11, 700);
+                    let f_small = make_sidebar_font(13, 400);
+                    let f_badge = make_sidebar_font(12, 400);
                     paint_sidebar_hdc(hdc, rc.right - rc.left, rc.bottom - rc.top, &snap, f_small, f_badge);
                     let _ = DeleteObject(HGDIOBJ(f_small.0));
                     let _ = DeleteObject(HGDIOBJ(f_badge.0));

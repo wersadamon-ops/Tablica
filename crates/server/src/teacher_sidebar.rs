@@ -434,12 +434,12 @@ fn draw_teacher_icon(
     snap: &TeacherSidebarSnapshot,
 ) {
     let cx = (rc.left + rc.right) as f32 * 0.5;
-    let cy = rc.top as f32 + 16.0;
+    let cy = rc.top as f32 + 18.0;
     let mut paint = Paint::default();
     paint.set_color(color);
     paint.anti_alias = true;
     let stroke = Stroke {
-        width: 1.8,
+        width: 1.45,
         line_cap: LineCap::Round,
         line_join: LineJoin::Round,
         ..Default::default()
@@ -447,96 +447,104 @@ fn draw_teacher_icon(
 
     match id {
         TeacherSidebarSlotId::OpenPanel => {
-            // 4 małe zaokrąglone kwadraty (siatka klasy)
-            let s = 4.6;
-            let g = 2.6;
+            // 4 konturowe zaokrąglone kwadraty (lekka siatka klasy)
+            let s = 6.0;
+            let g = 3.0;
             for dx in [-1.0_f32, 0.0] {
                 for dy in [-1.0_f32, 0.0] {
-                    fill_round_rect(
+                    stroke_round_rect(
                         pixmap,
                         cx + dx * (s + g) + g * 0.5,
                         cy + dy * (s + g) + g * 0.5,
                         s,
                         s,
-                        1.4,
-                        color,
+                        1.8,
+                        1.45,
+                        Shader::SolidColor(color),
                     );
                 }
             }
         }
         TeacherSidebarSlotId::HandsQueue => {
-            // Prosta wektorowa dłoń / wskaźnik kolejki
+            // Większa, lekka konturowa dłoń (spójna z uczniem)
             let mut pb = PathBuilder::new();
-            pb.move_to(cx - 4.5, cy + 5.0);
-            pb.line_to(cx - 4.5, cy - 1.0);
-            pb.move_to(cx - 1.5, cy + 4.5);
-            pb.line_to(cx - 1.5, cy - 5.0);
-            pb.move_to(cx + 1.5, cy + 4.5);
-            pb.line_to(cx + 1.5, cy - 4.0);
-            pb.move_to(cx + 4.5, cy + 5.0);
-            pb.line_to(cx + 4.5, cy - 0.5);
-            pb.move_to(cx - 4.5, cy + 5.0);
-            pb.line_to(cx + 4.5, cy + 5.0);
+            pb.move_to(cx - 5.5, cy + 2.0);
+            pb.line_to(cx - 5.5, cy - 5.0);
+            pb.move_to(cx - 2.0, cy - 0.5);
+            pb.line_to(cx - 2.0, cy - 8.5);
+            pb.move_to(cx + 1.5, cy - 0.5);
+            pb.line_to(cx + 1.5, cy - 7.5);
+            pb.move_to(cx + 5.0, cy + 1.5);
+            pb.line_to(cx + 5.0, cy - 4.5);
+            pb.move_to(cx - 8.5, cy + 1.5);
+            pb.line_to(cx - 5.5, cy + 5.5);
+            pb.line_to(cx - 2.5, cy + 8.0);
+            pb.line_to(cx + 2.5, cy + 8.0);
+            pb.line_to(cx + 5.0, cy + 5.0);
+            pb.line_to(cx + 5.0, cy + 1.5);
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
         TeacherSidebarSlotId::LockAll => {
-            // Kłódka (zamknięta gdy all_locked, otwarta gdy nie)
-            fill_round_rect(pixmap, cx - 5.5, cy - 0.5, 11.0, 8.0, 2.0, color);
+            // Konturowa kłódka (zamknięta gdy all_locked, otwarta gdy nie)
+            stroke_round_rect(
+                pixmap,
+                cx - 6.5,
+                cy - 0.5,
+                13.0,
+                9.5,
+                2.5,
+                1.45,
+                Shader::SolidColor(color),
+            );
             let mut pb = PathBuilder::new();
             if snap.all_locked {
-                pb.move_to(cx - 3.2, cy - 0.5);
-                pb.line_to(cx - 3.2, cy - 4.0);
-                pb.cubic_to(cx - 3.2, cy - 6.8, cx + 3.2, cy - 6.8, cx + 3.2, cy - 4.0);
-                pb.line_to(cx + 3.2, cy - 0.5);
+                pb.move_to(cx - 3.8, cy - 0.5);
+                pb.line_to(cx - 3.8, cy - 4.5);
+                pb.cubic_to(cx - 3.8, cy - 7.8, cx + 3.8, cy - 7.8, cx + 3.8, cy - 4.5);
+                pb.line_to(cx + 3.8, cy - 0.5);
             } else {
-                pb.move_to(cx - 3.2, cy - 0.5);
-                pb.line_to(cx - 3.2, cy - 4.5);
-                pb.cubic_to(cx - 3.2, cy - 7.3, cx + 3.2, cy - 7.3, cx + 3.2, cy - 4.5);
+                pb.move_to(cx - 3.8, cy - 0.5);
+                pb.line_to(cx - 3.8, cy - 5.0);
+                pb.cubic_to(cx - 3.8, cy - 8.3, cx + 3.8, cy - 8.3, cx + 3.8, cy - 5.0);
             }
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
         TeacherSidebarSlotId::Demo => {
-            // Ekran z trójkątem play
+            // Większy ekran z lekkim konturowym trójkątem play
             stroke_round_rect(
                 pixmap,
-                cx - 7.5,
-                cy - 5.0,
-                15.0,
-                10.5,
-                2.2,
-                1.8,
+                cx - 9.0,
+                cy - 6.0,
+                18.0,
+                12.0,
+                2.6,
+                1.45,
                 Shader::SolidColor(color),
             );
             let mut pb = PathBuilder::new();
-            pb.move_to(cx - 2.0, cy - 2.6);
-            pb.line_to(cx + 3.2, cy + 0.25);
-            pb.line_to(cx - 2.0, cy + 3.1);
+            pb.move_to(cx - 2.4, cy - 3.2);
+            pb.line_to(cx + 3.8, cy);
+            pb.line_to(cx - 2.4, cy + 3.2);
             pb.close();
             if let Some(path) = pb.finish() {
-                pixmap.fill_path(
-                    &path,
-                    &paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
         TeacherSidebarSlotId::OpenBrowser => {
-            // Ikona external link
+            // Większa, czysta ikona external link
             let mut pb = PathBuilder::new();
-            pb.move_to(cx - 5.0, cy - 1.5);
-            pb.line_to(cx - 5.0, cy + 5.0);
-            pb.line_to(cx + 2.0, cy + 5.0);
+            pb.move_to(cx - 6.0, cy - 2.0);
+            pb.line_to(cx - 6.0, cy + 6.0);
+            pb.line_to(cx + 2.5, cy + 6.0);
             pb.move_to(cx - 0.5, cy + 0.5);
-            pb.line_to(cx + 5.0, cy - 5.0);
-            pb.move_to(cx + 1.0, cy - 5.0);
-            pb.line_to(cx + 5.0, cy - 5.0);
-            pb.line_to(cx + 5.0, cy - 1.0);
+            pb.line_to(cx + 6.0, cy - 6.0);
+            pb.move_to(cx + 1.5, cy - 6.0);
+            pb.line_to(cx + 6.0, cy - 6.0);
+            pb.line_to(cx + 6.0, cy - 1.5);
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
@@ -752,8 +760,8 @@ unsafe fn paint_teacher_sidebar_hdc(
 
     let old_bmp = SelectObject(mem_dc, HGDIOBJ(dib.0));
     let _ = SetBkMode(mem_dc, TRANSPARENT);
-    let f_val = make_font(16, 700);
-    let f_lbl = make_font(11, 600);
+    let f_val = make_font(14, 400);
+    let f_lbl = make_font(12, 400);
 
     if !snap.collapsed {
         let text_primary = if snap.dark_mode {

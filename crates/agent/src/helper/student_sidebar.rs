@@ -583,7 +583,7 @@ fn draw_vector_icon(
     paint.set_color(color);
     paint.anti_alias = true;
     let stroke = Stroke {
-        width: 2.0,
+        width: 1.45,
         line_cap: LineCap::Round,
         line_join: LineJoin::Round,
         ..Default::default()
@@ -626,7 +626,7 @@ fn draw_vector_icon(
                 white.set_color(rgba_u8(255, 255, 255, 255));
                 white.anti_alias = true;
                 let s = Stroke {
-                    width: 3.2,
+                    width: 2.0,
                     line_cap: LineCap::Round,
                     ..Default::default()
                 };
@@ -639,9 +639,9 @@ fn draw_vector_icon(
                 y + h - 4.0,
                 5.0,
                 if snap.dark_mode {
-                    rgba_u8(18, 21, 28, 255)
+                    rgba_u8(29, 31, 36, 255)
                 } else {
-                    rgba_u8(246, 248, 252, 255)
+                    rgba_u8(245, 245, 247, 255)
                 },
             );
             fill_circle(
@@ -649,61 +649,64 @@ fn draw_vector_icon(
                 x + w - 4.0,
                 y + h - 4.0,
                 3.2,
-                rgba_u8(52, 211, 153, 255),
+                rgba_u8(0, 184, 124, 255),
             );
         }
         SidebarSlotId::Steps => {
-            // Ikona checklisty (wyżej, pod nią tekst done/total)
-            let oy = cy - 10.0;
+            // Lekka ikona checklisty (wyżej, pod nią licznik done/total)
+            let oy = cy - 8.0;
             let mut pb = PathBuilder::new();
-            pb.move_to(cx - 8.0, oy - 4.0);
-            pb.line_to(cx + 8.0, oy - 4.0);
-            pb.move_to(cx - 8.0, oy + 2.0);
-            pb.line_to(cx + 8.0, oy + 2.0);
-            pb.move_to(cx - 8.0, oy + 8.0);
-            pb.line_to(cx + 2.0, oy + 8.0);
+            pb.move_to(cx - 10.0, oy - 5.5);
+            pb.line_to(cx + 10.0, oy - 5.5);
+            pb.move_to(cx - 10.0, oy + 1.0);
+            pb.line_to(cx + 10.0, oy + 1.0);
+            pb.move_to(cx - 10.0, oy + 7.5);
+            pb.line_to(cx + 4.0, oy + 7.5);
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
         SidebarSlotId::Submit => {
-            // Tacka + strzałka w górę
+            // Większa, lekka tacka + strzałka w górę
+            let oy = cy - 6.0;
             let mut pb = PathBuilder::new();
-            pb.move_to(cx, cy + 4.0);
-            pb.line_to(cx, cy - 8.0);
-            pb.move_to(cx - 5.0, cy - 3.0);
-            pb.line_to(cx, cy - 8.0);
-            pb.line_to(cx + 5.0, cy - 3.0);
-            pb.move_to(cx - 9.0, cy + 4.0);
-            pb.line_to(cx - 9.0, cy + 8.0);
-            pb.line_to(cx + 9.0, cy + 8.0);
-            pb.line_to(cx + 9.0, cy + 4.0);
+            pb.move_to(cx, oy + 4.5);
+            pb.line_to(cx, oy - 9.5);
+            pb.move_to(cx - 6.0, oy - 3.5);
+            pb.line_to(cx, oy - 9.5);
+            pb.line_to(cx + 6.0, oy - 3.5);
+            pb.move_to(cx - 10.5, oy + 4.5);
+            pb.line_to(cx - 10.5, oy + 9.0);
+            pb.line_to(cx + 10.5, oy + 9.0);
+            pb.line_to(cx + 10.5, oy + 4.5);
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
         SidebarSlotId::Guide => {
-            // Okrąg z prostym znakiem ?
-            stroke_arc(pixmap, cx, cy, 10.5, 0.0, 360.0, 1.8, color);
+            // Większy okrąg z delikatnym znakiem ?
+            let oy = cy - 6.0;
+            stroke_arc(pixmap, cx, oy, 11.5, 0.0, 360.0, 1.45, color);
             let mut pb = PathBuilder::new();
-            pb.move_to(cx - 3.0, cy - 3.5);
-            pb.cubic_to(cx - 3.0, cy - 7.0, cx + 3.2, cy - 7.0, cx + 3.2, cy - 3.0);
-            pb.cubic_to(cx + 3.2, cy - 0.5, cx, cy, cx, cy + 2.5);
+            pb.move_to(cx - 3.5, oy - 3.8);
+            pb.cubic_to(cx - 3.5, oy - 7.8, cx + 3.6, oy - 7.8, cx + 3.6, oy - 3.2);
+            pb.cubic_to(cx + 3.6, oy - 0.4, cx, oy + 0.2, cx, oy + 2.8);
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
-            fill_circle(pixmap, cx, cy + 6.0, 1.4, color);
+            fill_circle(pixmap, cx, oy + 6.5, 1.2, color);
         }
         SidebarSlotId::Chat => {
-            // Dymek czatu
+            // Większy, lekki dymek czatu
+            let oy = cy - 6.0;
             let mut pb = PathBuilder::new();
-            pb.move_to(cx - 9.0, cy - 7.0);
-            pb.line_to(cx + 9.0, cy - 7.0);
-            pb.line_to(cx + 9.0, cy + 4.0);
-            pb.line_to(cx - 1.0, cy + 4.0);
-            pb.line_to(cx - 6.0, cy + 9.0);
-            pb.line_to(cx - 6.0, cy + 4.0);
-            pb.line_to(cx - 9.0, cy + 4.0);
+            pb.move_to(cx - 10.5, oy - 7.5);
+            pb.line_to(cx + 10.5, oy - 7.5);
+            pb.line_to(cx + 10.5, oy + 4.5);
+            pb.line_to(cx - 1.5, oy + 4.5);
+            pb.line_to(cx - 6.5, oy + 9.5);
+            pb.line_to(cx - 6.5, oy + 4.5);
+            pb.line_to(cx - 10.5, oy + 4.5);
             pb.close();
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
@@ -713,56 +716,46 @@ fn draw_vector_icon(
                     pixmap,
                     rc.right as f32 - 8.0,
                     rc.top as f32 + 8.0,
-                    6.0,
-                    rgba_u8(239, 68, 68, 255),
+                    5.5,
+                    rgba_u8(230, 57, 70, 255),
                 );
             }
         }
         SidebarSlotId::Moderator => {
-            // Tarcza moderatora
+            // Większa, lekka tarcza moderatora
+            let oy = cy - 6.0;
             let mut pb = PathBuilder::new();
-            pb.move_to(cx, cy - 9.5);
-            pb.line_to(cx + 8.5, cy - 5.5);
-            pb.line_to(cx + 7.5, cy + 2.5);
-            pb.cubic_to(cx + 6.5, cy + 7.0, cx + 2.5, cy + 9.5, cx, cy + 10.5);
-            pb.cubic_to(cx - 2.5, cy + 9.5, cx - 6.5, cy + 7.0, cx - 7.5, cy + 2.5);
-            pb.line_to(cx - 8.5, cy - 5.5);
+            pb.move_to(cx, oy - 10.5);
+            pb.line_to(cx + 9.5, oy - 6.0);
+            pb.line_to(cx + 8.5, oy + 2.5);
+            pb.cubic_to(cx + 7.5, oy + 7.5, cx + 2.8, oy + 10.0, cx, oy + 11.2);
+            pb.cubic_to(cx - 2.8, oy + 10.0, cx - 7.5, oy + 7.5, cx - 8.5, oy + 2.5);
+            pb.line_to(cx - 9.5, oy - 6.0);
             pb.close();
             if let Some(path) = pb.finish() {
                 pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
         SidebarSlotId::Hand => {
-            // Stylizowana wektorowa dłoń
+            // Czysta, lekka konturowa dłoń (bez ciężkiego wypełnienia)
+            let oy = cy - 6.0;
             let mut pb = PathBuilder::new();
-            // Wnętrze dłoni
-            pb.move_to(cx - 6.0, cy + 1.0);
-            pb.line_to(cx - 6.0, cy - 7.0);
-            pb.move_to(cx - 2.0, cy - 0.5);
-            pb.line_to(cx - 2.0, cy - 9.5);
-            pb.move_to(cx + 2.0, cy - 0.5);
-            pb.line_to(cx + 2.0, cy - 8.5);
-            pb.move_to(cx + 6.0, cy + 1.5);
-            pb.line_to(cx + 6.0, cy - 5.5);
-            pb.move_to(cx - 9.5, cy + 1.0);
-            pb.line_to(cx - 6.0, cy + 5.0);
+            pb.move_to(cx - 7.0, oy + 2.5);
+            pb.line_to(cx - 7.0, oy - 6.5);
+            pb.move_to(cx - 2.5, oy - 0.5);
+            pb.line_to(cx - 2.5, oy - 10.5);
+            pb.move_to(cx + 2.0, oy - 0.5);
+            pb.line_to(cx + 2.0, oy - 9.5);
+            pb.move_to(cx + 6.5, oy + 1.5);
+            pb.line_to(cx + 6.5, oy - 6.0);
+            pb.move_to(cx - 10.5, oy + 2.0);
+            pb.line_to(cx - 7.0, oy + 6.5);
+            pb.line_to(cx - 3.5, oy + 9.5);
+            pb.line_to(cx + 3.5, oy + 9.5);
+            pb.line_to(cx + 6.5, oy + 6.0);
+            pb.line_to(cx + 6.5, oy + 1.5);
             if let Some(path) = pb.finish() {
-                let s = Stroke {
-                    width: 2.3,
-                    line_cap: LineCap::Round,
-                    line_join: LineJoin::Round,
-                    ..Default::default()
-                };
-                pixmap.stroke_path(&path, &paint, &s, Transform::identity(), None);
-            }
-            if let Some(palm) = rounded_rect_path(cx - 6.5, cy - 1.0, 13.0, 10.5, 4.5) {
-                pixmap.fill_path(
-                    &palm,
-                    &paint,
-                    FillRule::Winding,
-                    Transform::identity(),
-                    None,
-                );
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
             }
         }
         SidebarSlotId::ToggleCollapse => {
@@ -1027,9 +1020,9 @@ pub unsafe fn paint_sidebar_hdc(
     if !snap.collapsed {
         let slots = compute_sidebar_slots(h, w, snap);
         let text_primary = if snap.dark_mode {
-            COLORREF(0x00FC_FAF8)
+            COLORREF(0x00F8_F5F4)
         } else {
-            COLORREF(0x002A_170F)
+            COLORREF(0x0026_1E1C)
         };
         let text_white = COLORREF(0x00FF_FFFF);
 
