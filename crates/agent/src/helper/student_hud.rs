@@ -24,14 +24,14 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetClientRect, GetCursorPos,
     GetMessageW, GetSystemMetrics, GetWindowTextLengthW, GetWindowTextW, KillTimer, LoadCursorW,
-    PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassExW, SendMessageW, SetCursor,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetTimer, SetWindowPos, SetWindowTextW,
-    ShowWindow, TranslateMessage, HMENU, HWND_TOPMOST, IDC_ARROW, IDC_HAND, LWA_ALPHA, MSG,
-    SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE, SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE,
-    WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN,
-    WM_MOUSEMOVE, WM_PAINT, WM_QUIT, WM_RBUTTONDOWN, WM_SETCURSOR, WM_SETFONT, WM_TIMER,
-    WNDCLASSEXW, WS_BORDER, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    PostMessageW, PostThreadMessageW, RegisterClassExW, SendMessageW, SetCursor,
+    SetForegroundWindow, SetTimer, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
+    HMENU, HWND_TOPMOST, IDC_ARROW, IDC_HAND, MSG, SM_CXSCREEN, SM_CYSCREEN, SWP_NOACTIVATE,
+    SWP_SHOWWINDOW, SW_HIDE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WM_COMMAND, WM_DESTROY,
+    WM_ERASEBKGND, WM_HOTKEY, WM_KEYDOWN, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_PAINT, WM_QUIT,
+    WM_RBUTTONDOWN, WM_SETCURSOR, WM_SETFONT, WM_TIMER, WNDCLASSEXW, WS_BORDER, WS_CHILD,
+    WS_CLIPCHILDREN, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP,
+    WS_VISIBLE,
 };
 
 const TIMER_ID_HUD: usize = 2;
@@ -39,12 +39,6 @@ const HOTKEY_ID_TOGGLE_HAND: i32 = 101;
 const VK_H_U32: u32 = 0x48;
 const WM_APP_HUD_SYNC: u32 = 0x8002;
 const WM_MOUSELEAVE_MSG: u32 = 0x02A3;
-
-const PILL_WIDTH: i32 = 48;
-const PILL_HEIGHT: i32 = 48;
-const PILL_ALPHA_IDLE: u8 = 195;
-const PILL_ALPHA_HOVER: u8 = 242;
-const PILL_ALPHA_RAISED: u8 = 248;
 
 const HAND_NOTE_WIDTH: i32 = 324;
 const HAND_NOTE_HEIGHT: i32 = 168;
@@ -77,7 +71,6 @@ static GLOBAL_HUD_STATE: OnceLock<Arc<HudSharedState>> = OnceLock::new();
 
 struct HudSharedState {
     hand_raised: AtomicBool,
-    pill_hovered: AtomicBool,
     hand_queue_pos: AtomicU32,
     hand_queue_total: AtomicU32,
     hand_note: Mutex<String>,
@@ -90,14 +83,8 @@ struct HudSharedState {
     steps_config: Mutex<LessonStepsConfig>,
     steps_checked: Mutex<Vec<bool>>,
     steps_hover_idx: AtomicIsize,
-    pill_hwnd: Mutex<Option<isize>>,
     hand_note_hwnd: Mutex<Option<isize>>,
     hand_note_edit_hwnd: Mutex<Option<isize>>,
-    chat_pill_hwnd: Mutex<Option<isize>>,
-    mod_pill_hwnd: Mutex<Option<isize>>,
-    guide_pill_hwnd: Mutex<Option<isize>>,
-    submit_pill_hwnd: Mutex<Option<isize>>,
-    timer_hwnd: Mutex<Option<isize>>,
     toast_hwnd: Mutex<Option<isize>>,
     steps_hwnd: Mutex<Option<isize>>,
     sidebar_hwnd: Mutex<Option<isize>>,
@@ -117,7 +104,6 @@ struct HudSharedState {
     timer_ends_at_ms: AtomicI64,
     timer_remaining_secs: AtomicU32,
     timer_total_secs: AtomicU32,
-    timer_user_moved: AtomicBool,
     timer_label: Mutex<String>,
     timer_dirty: AtomicBool,
 }
@@ -126,7 +112,6 @@ impl HudSharedState {
     fn new() -> Self {
         Self {
             hand_raised: AtomicBool::new(false),
-            pill_hovered: AtomicBool::new(false),
             hand_queue_pos: AtomicU32::new(0),
             hand_queue_total: AtomicU32::new(0),
             hand_note: Mutex::new(String::new()),
@@ -139,14 +124,8 @@ impl HudSharedState {
             steps_config: Mutex::new(LessonStepsConfig::default()),
             steps_checked: Mutex::new(Vec::new()),
             steps_hover_idx: AtomicIsize::new(-1),
-            pill_hwnd: Mutex::new(None),
             hand_note_hwnd: Mutex::new(None),
             hand_note_edit_hwnd: Mutex::new(None),
-            chat_pill_hwnd: Mutex::new(None),
-            mod_pill_hwnd: Mutex::new(None),
-            guide_pill_hwnd: Mutex::new(None),
-            submit_pill_hwnd: Mutex::new(None),
-            timer_hwnd: Mutex::new(None),
             toast_hwnd: Mutex::new(None),
             steps_hwnd: Mutex::new(None),
             sidebar_hwnd: Mutex::new(None),
@@ -166,7 +145,6 @@ impl HudSharedState {
             timer_ends_at_ms: AtomicI64::new(0),
             timer_remaining_secs: AtomicU32::new(0),
             timer_total_secs: AtomicU32::new(0),
-            timer_user_moved: AtomicBool::new(false),
             timer_label: Mutex::new(String::new()),
             timer_dirty: AtomicBool::new(false),
         }
@@ -217,9 +195,6 @@ impl HudSharedState {
 
 #[derive(Default)]
 struct HudFontPack {
-    pill_normal: HFONT,
-    pill_bold: HFONT,
-    pill_badge: HFONT,
     toast_header: HFONT,
     toast_body: HFONT,
     toast_footer: HFONT,
@@ -263,14 +238,10 @@ impl HudFontPack {
     }
 
     unsafe fn ensure_fonts(&mut self) {
-        if !self.pill_normal.is_invalid() {
+        if !self.toast_header.is_invalid() {
             return;
         }
         let face: Vec<u16> = "Segoe UI\0".encode_utf16().collect();
-        let emoji_face: Vec<u16> = "Segoe UI Emoji\0".encode_utf16().collect();
-        self.pill_normal = Self::make_font(&emoji_face, 24, 400);
-        self.pill_bold = Self::make_font(&emoji_face, 24, 600);
-        self.pill_badge = Self::make_font(&face, 12, 700);
         self.toast_header = Self::make_font(&face, 14, 700);
         self.toast_body = Self::make_font(&face, 19, 600);
         self.toast_footer = Self::make_font(&face, 12, 400);
@@ -333,9 +304,6 @@ impl HudFontPack {
     unsafe fn release_all(&mut self) {
         self.release_steps_back_buffer();
         for font in [
-            &mut self.pill_normal,
-            &mut self.pill_bold,
-            &mut self.pill_badge,
             &mut self.toast_header,
             &mut self.toast_body,
             &mut self.toast_footer,
@@ -359,34 +327,13 @@ thread_local! {
     static HUD_GDI_CACHE: RefCell<HudFontPack> = RefCell::new(HudFontPack::default());
 }
 
-/// Oblicza pozycję pływającej miniaturki „Podnieś rękę” w prawym dolnym rogu nad paskiem zadań.
-pub fn compute_pill_rect(screen_w: i32, screen_h: i32) -> (i32, i32, i32, i32) {
-    let w = PILL_WIDTH;
-    let h = PILL_HEIGHT;
-    let x = (screen_w - w - 16).max(8);
-    let y = (screen_h - h - 96).max(8);
-    (x, y, w, h)
-}
-
-/// Oblicza pozycję minimalistycznego okienka opisu problemu tuż nad miniaturką „Podnieś rękę”.
+/// Oblicza pozycję minimalistycznego okienka opisu problemu obok sidebara ucznia.
 pub fn compute_hand_note_rect(screen_w: i32, screen_h: i32) -> (i32, i32, i32, i32) {
     let w = HAND_NOTE_WIDTH.min((screen_w - 24).max(240));
     let h = HAND_NOTE_HEIGHT;
-    let (_px, py, _pw, _ph) = compute_pill_rect(screen_w, screen_h);
-    let x = (screen_w - w - 16).max(8);
-    let y = (py - h - 10).max(8);
+    let x = (screen_w - w - 78).max(8);
+    let y = (screen_h - h - 154).max(8);
     (x, y, w, h)
-}
-
-unsafe fn apply_pill_opacity(hwnd: HWND, raised: bool, hovered: bool) {
-    let alpha = if raised {
-        PILL_ALPHA_RAISED
-    } else if hovered {
-        PILL_ALPHA_HOVER
-    } else {
-        PILL_ALPHA_IDLE
-    };
-    let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), alpha, LWA_ALPHA);
 }
 
 /// Oblicza pozycję dyskretnego banera wiadomości od nauczyciela na górze ekranu.
@@ -398,15 +345,7 @@ pub fn compute_toast_rect(screen_w: i32, _screen_h: i32) -> (i32, i32, i32, i32)
     (x, y, w, h)
 }
 
-/// Oblicza pozycję i wymiary pływającego minutnika lekcyjnego na górnym środku ekranu.
-pub fn compute_timer_rect(screen_w: i32, _screen_h: i32) -> (i32, i32, i32, i32) {
-    let w = 244.min((screen_w - 24).max(160));
-    let h = 46;
-    let x = ((screen_w - w) / 2).max(8);
-    let y = 12;
-    (x, y, w, h)
-}
-
+#[cfg(test)]
 /// Formatuje sekundy jako `MM:SS` dla wyświetlacza minutnika w HUD.
 pub fn format_timer_mmss(secs: u32) -> String {
     let clamped = secs.min(5999);
@@ -549,7 +488,6 @@ impl StudentHudController {
         }
         if !active {
             self.state.timer_total_secs.store(0, Ordering::SeqCst);
-            self.state.timer_user_moved.store(false, Ordering::SeqCst);
         } else {
             let prev_total = self.state.timer_total_secs.load(Ordering::SeqCst);
             if !was_active || clamped_secs > prev_total {
@@ -682,7 +620,7 @@ impl StudentHudController {
     }
 
     fn notify_windows_sync(&self) {
-        if let Ok(guard) = self.state.pill_hwnd.lock() {
+        if let Ok(guard) = self.state.sidebar_hwnd.lock() {
             if let Some(raw) = *guard {
                 let hwnd = HWND(raw as *mut _);
                 // SAFETY: `hwnd` należy do naszego wątku HUD i obsługuje `WM_APP_HUD_SYNC`.
@@ -730,78 +668,18 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
     let tid = unsafe { GetCurrentThreadId() };
     let _ = tid_tx.send(tid);
 
-    let pill_class: Vec<u16> = "TablicaHandPillWnd\0".encode_utf16().collect();
-    let pill_title: Vec<u16> = "Tablica Podnieś Rękę\0".encode_utf16().collect();
     let toast_class: Vec<u16> = "TablicaMessageToastWnd\0".encode_utf16().collect();
     let toast_title: Vec<u16> = "Tablica Wiadomość\0".encode_utf16().collect();
     let steps_class: Vec<u16> = "TablicaStepsPanelWnd\0".encode_utf16().collect();
     let steps_title: Vec<u16> = "Tablica Zadanie Krok po Kroku\0".encode_utf16().collect();
-    let chat_pill_class: Vec<u16> = "TablicaChatPillWnd\0".encode_utf16().collect();
-    let chat_pill_title: Vec<u16> = "Tablica Czat Pomocy\0".encode_utf16().collect();
-    let mod_pill_class: Vec<u16> = "TablicaModPillWnd\0".encode_utf16().collect();
-    let mod_pill_title: Vec<u16> = "Tablica Panel Moderatora\0".encode_utf16().collect();
-    let guide_pill_class: Vec<u16> = "TablicaGuidePillWnd\0".encode_utf16().collect();
-    let guide_pill_title: Vec<u16> = "Tablica Pomocnik Ucznia\0".encode_utf16().collect();
-    let submit_pill_class: Vec<u16> = "TablicaSubmitPillWnd\0".encode_utf16().collect();
-    let submit_pill_title: Vec<u16> = "Tablica Oddaj Pracę\0".encode_utf16().collect();
-    let timer_class: Vec<u16> = "TablicaLessonTimerWnd\0".encode_utf16().collect();
-    let timer_title: Vec<u16> = "Tablica Minutnik\0".encode_utf16().collect();
     let hand_note_class: Vec<u16> = "TablicaHandNoteWnd\0".encode_utf16().collect();
     let hand_note_title: Vec<u16> = "Tablica Opis Problemu\0".encode_utf16().collect();
-
-    let wc_pill = WNDCLASSEXW {
-        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(pill_wnd_proc),
-        hInstance: HINSTANCE::default(),
-        lpszClassName: PCWSTR(pill_class.as_ptr()),
-        ..Default::default()
-    };
 
     let wc_hand_note = WNDCLASSEXW {
         cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
         lpfnWndProc: Some(hand_note_wnd_proc),
         hInstance: HINSTANCE::default(),
         lpszClassName: PCWSTR(hand_note_class.as_ptr()),
-        ..Default::default()
-    };
-
-    let wc_chat_pill = WNDCLASSEXW {
-        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(chat_pill_wnd_proc),
-        hInstance: HINSTANCE::default(),
-        lpszClassName: PCWSTR(chat_pill_class.as_ptr()),
-        ..Default::default()
-    };
-
-    let wc_mod_pill = WNDCLASSEXW {
-        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(mod_pill_wnd_proc),
-        hInstance: HINSTANCE::default(),
-        lpszClassName: PCWSTR(mod_pill_class.as_ptr()),
-        ..Default::default()
-    };
-
-    let wc_guide_pill = WNDCLASSEXW {
-        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(guide_pill_wnd_proc),
-        hInstance: HINSTANCE::default(),
-        lpszClassName: PCWSTR(guide_pill_class.as_ptr()),
-        ..Default::default()
-    };
-
-    let wc_submit_pill = WNDCLASSEXW {
-        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(submit_pill_wnd_proc),
-        hInstance: HINSTANCE::default(),
-        lpszClassName: PCWSTR(submit_pill_class.as_ptr()),
-        ..Default::default()
-    };
-
-    let wc_timer = WNDCLASSEXW {
-        cbSize: std::mem::size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(timer_wnd_proc),
-        hInstance: HINSTANCE::default(),
-        lpszClassName: PCWSTR(timer_class.as_ptr()),
         ..Default::default()
     };
 
@@ -822,73 +700,16 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
     };
 
     let (sw, sh) = get_primary_screen_size();
-    let (px, py, pw, ph) = compute_pill_rect(sw, sh);
     let (nx, ny, nw, nh) = compute_hand_note_rect(sw, sh);
     let (tx, ty, tw, th) = compute_toast_rect(sw, sh);
-    let (tm_x, tm_y, tm_w, tm_h) = compute_timer_rect(sw, sh);
     let (sx, sy, sw_panel, sh_panel) = compute_steps_panel_rect(sw, sh, 280, false);
 
     // SAFETY: Rejestrujemy klasy okien i tworzymy okna `WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`.
-    let (
-        pill_hwnd,
-        note_hwnd,
-        note_edit_hwnd,
-        chat_pill_hwnd,
-        mod_pill_hwnd,
-        guide_pill_hwnd,
-        submit_pill_hwnd,
-        timer_hwnd,
-        toast_hwnd,
-        steps_hwnd,
-    ) = unsafe {
+    let (note_hwnd, note_edit_hwnd, toast_hwnd, steps_hwnd) = unsafe {
         HUD_GDI_CACHE.with(|cell| cell.borrow_mut().ensure_fonts());
-        RegisterClassExW(&wc_pill);
         RegisterClassExW(&wc_hand_note);
-        RegisterClassExW(&wc_chat_pill);
-        RegisterClassExW(&wc_mod_pill);
-        RegisterClassExW(&wc_guide_pill);
-        RegisterClassExW(&wc_submit_pill);
-        RegisterClassExW(&wc_timer);
         RegisterClassExW(&wc_toast);
         RegisterClassExW(&wc_steps);
-
-        let p_hwnd = match CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            PCWSTR(pill_class.as_ptr()),
-            PCWSTR(pill_title.as_ptr()),
-            WS_POPUP,
-            px,
-            py,
-            pw,
-            ph,
-            None,
-            None,
-            None,
-            None,
-        ) {
-            Ok(h) => h,
-            Err(err) => {
-                warn!(error = %err, "Nie udało się utworzyć okna pastylki 'Podnieś rękę'");
-                return;
-            }
-        };
-
-        let rgn = CreateRoundRectRgn(
-            0,
-            0,
-            pw + 1,
-            ph + 1,
-            crate::helper::ui_theme::HUD_PILL_RADIUS,
-            crate::helper::ui_theme::HUD_PILL_RADIUS,
-        );
-        if !rgn.is_invalid() && SetWindowRgn(p_hwnd, rgn, true) == 0 {
-            let _ = DeleteObject(HGDIOBJ(rgn.0));
-        }
-        apply_pill_opacity(
-            p_hwnd,
-            state.hand_raised.load(Ordering::SeqCst),
-            state.pill_hovered.load(Ordering::SeqCst),
-        );
 
         let t_hwnd = match CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
@@ -907,7 +728,6 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
             Ok(h) => h,
             Err(err) => {
                 warn!(error = %err, "Nie udało się utworzyć okna powiadomień nauczyciela");
-                let _ = DestroyWindow(p_hwnd);
                 return;
             }
         };
@@ -930,152 +750,9 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
             Err(err) => {
                 warn!(error = %err, "Nie udało się utworzyć panelu kroków lekcji");
                 let _ = DestroyWindow(t_hwnd);
-                let _ = DestroyWindow(p_hwnd);
                 return;
             }
         };
-
-        let cp_hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            PCWSTR(chat_pill_class.as_ptr()),
-            PCWSTR(chat_pill_title.as_ptr()),
-            WS_POPUP,
-            (px - 56).max(8),
-            py,
-            PILL_WIDTH,
-            PILL_HEIGHT,
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap_or_default();
-        if !cp_hwnd.is_invalid() {
-            let rgn = CreateRoundRectRgn(
-                0,
-                0,
-                PILL_WIDTH + 1,
-                PILL_HEIGHT + 1,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-            );
-            if !rgn.is_invalid() && SetWindowRgn(cp_hwnd, rgn, true) == 0 {
-                let _ = DeleteObject(HGDIOBJ(rgn.0));
-            }
-            let _ = SetLayeredWindowAttributes(cp_hwnd, COLORREF(0), PILL_ALPHA_HOVER, LWA_ALPHA);
-        }
-
-        let mp_hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            PCWSTR(mod_pill_class.as_ptr()),
-            PCWSTR(mod_pill_title.as_ptr()),
-            WS_POPUP,
-            (px - 118).max(8),
-            py,
-            54,
-            PILL_HEIGHT,
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap_or_default();
-        if !mp_hwnd.is_invalid() {
-            let rgn = CreateRoundRectRgn(
-                0,
-                0,
-                55,
-                PILL_HEIGHT + 1,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-            );
-            if !rgn.is_invalid() && SetWindowRgn(mp_hwnd, rgn, true) == 0 {
-                let _ = DeleteObject(HGDIOBJ(rgn.0));
-            }
-            let _ = SetLayeredWindowAttributes(mp_hwnd, COLORREF(0), PILL_ALPHA_RAISED, LWA_ALPHA);
-        }
-
-        let gp_hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            PCWSTR(guide_pill_class.as_ptr()),
-            PCWSTR(guide_pill_title.as_ptr()),
-            WS_POPUP,
-            (px - 52).max(8),
-            py,
-            PILL_WIDTH,
-            PILL_HEIGHT,
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap_or_default();
-        if !gp_hwnd.is_invalid() {
-            let rgn = CreateRoundRectRgn(
-                0,
-                0,
-                PILL_WIDTH + 1,
-                PILL_HEIGHT + 1,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-            );
-            if !rgn.is_invalid() && SetWindowRgn(gp_hwnd, rgn, true) == 0 {
-                let _ = DeleteObject(HGDIOBJ(rgn.0));
-            }
-            let _ = SetLayeredWindowAttributes(gp_hwnd, COLORREF(0), PILL_ALPHA_HOVER, LWA_ALPHA);
-        }
-
-        let sp_hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED,
-            PCWSTR(submit_pill_class.as_ptr()),
-            PCWSTR(submit_pill_title.as_ptr()),
-            WS_POPUP,
-            (px - 104).max(8),
-            py,
-            PILL_WIDTH,
-            PILL_HEIGHT,
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap_or_default();
-        if !sp_hwnd.is_invalid() {
-            let rgn = CreateRoundRectRgn(
-                0,
-                0,
-                PILL_WIDTH + 1,
-                PILL_HEIGHT + 1,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-                crate::helper::ui_theme::HUD_PILL_RADIUS,
-            );
-            if !rgn.is_invalid() && SetWindowRgn(sp_hwnd, rgn, true) == 0 {
-                let _ = DeleteObject(HGDIOBJ(rgn.0));
-            }
-            let _ = SetLayeredWindowAttributes(sp_hwnd, COLORREF(0), PILL_ALPHA_HOVER, LWA_ALPHA);
-        }
-
-        let tm_hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            PCWSTR(timer_class.as_ptr()),
-            PCWSTR(timer_title.as_ptr()),
-            WS_POPUP,
-            tm_x,
-            tm_y,
-            tm_w,
-            tm_h,
-            None,
-            None,
-            None,
-            None,
-        )
-        .unwrap_or_default();
-        if !tm_hwnd.is_invalid() {
-            let rgn = CreateRoundRectRgn(0, 0, tm_w + 1, tm_h + 1, 16, 16);
-            if !rgn.is_invalid() && SetWindowRgn(tm_hwnd, rgn, true) == 0 {
-                let _ = DeleteObject(HGDIOBJ(rgn.0));
-            }
-        }
 
         let hn_hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
@@ -1203,34 +880,14 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
             }
         }
 
-        (
-            p_hwnd, hn_hwnd, hn_edit, cp_hwnd, mp_hwnd, gp_hwnd, sp_hwnd, tm_hwnd, t_hwnd, s_hwnd,
-        )
+        (hn_hwnd, hn_edit, t_hwnd, s_hwnd)
     };
 
-    if let Ok(mut guard) = state.pill_hwnd.lock() {
-        *guard = Some(pill_hwnd.0 as isize);
-    }
     if let Ok(mut guard) = state.hand_note_hwnd.lock() {
         *guard = (!note_hwnd.is_invalid()).then_some(note_hwnd.0 as isize);
     }
     if let Ok(mut guard) = state.hand_note_edit_hwnd.lock() {
         *guard = (!note_edit_hwnd.is_invalid()).then_some(note_edit_hwnd.0 as isize);
-    }
-    if let Ok(mut guard) = state.chat_pill_hwnd.lock() {
-        *guard = (!chat_pill_hwnd.is_invalid()).then_some(chat_pill_hwnd.0 as isize);
-    }
-    if let Ok(mut guard) = state.mod_pill_hwnd.lock() {
-        *guard = (!mod_pill_hwnd.is_invalid()).then_some(mod_pill_hwnd.0 as isize);
-    }
-    if let Ok(mut guard) = state.guide_pill_hwnd.lock() {
-        *guard = (!guide_pill_hwnd.is_invalid()).then_some(guide_pill_hwnd.0 as isize);
-    }
-    if let Ok(mut guard) = state.submit_pill_hwnd.lock() {
-        *guard = (!submit_pill_hwnd.is_invalid()).then_some(submit_pill_hwnd.0 as isize);
-    }
-    if let Ok(mut guard) = state.timer_hwnd.lock() {
-        *guard = (!timer_hwnd.is_invalid()).then_some(timer_hwnd.0 as isize);
     }
     if let Ok(mut guard) = state.toast_hwnd.lock() {
         *guard = Some(toast_hwnd.0 as isize);
@@ -1245,7 +902,6 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
     }
 
     // SAFETY: Zarejestruj natywny dokowany AppBar po prawej stronie i skrót `Ctrl+Alt+H`.
-    // Starsze pływające pigułki pozostają ukryte (zastępuje je sidebar).
     unsafe {
         if !sidebar_hwnd.is_invalid() {
             let w = crate::helper::student_sidebar::scaled_sidebar_width(
@@ -1254,25 +910,13 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
             );
             crate::helper::student_sidebar::register_appbar(sidebar_hwnd, w);
             let _ = InvalidateRect(sidebar_hwnd, None, false);
+            let _ = RegisterHotKey(
+                sidebar_hwnd,
+                HOTKEY_ID_TOGGLE_HAND,
+                MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
+                VK_H_U32,
+            );
         }
-        let _ = ShowWindow(pill_hwnd, SW_HIDE);
-        if !guide_pill_hwnd.is_invalid() {
-            let _ = ShowWindow(guide_pill_hwnd, SW_HIDE);
-        }
-        if !submit_pill_hwnd.is_invalid() {
-            let _ = ShowWindow(submit_pill_hwnd, SW_HIDE);
-        }
-        let hotkey_hwnd = if !sidebar_hwnd.is_invalid() {
-            sidebar_hwnd
-        } else {
-            pill_hwnd
-        };
-        let _ = RegisterHotKey(
-            hotkey_hwnd,
-            HOTKEY_ID_TOGGLE_HAND,
-            MOD_CONTROL | MOD_ALT | MOD_NOREPEAT,
-            VK_H_U32,
-        );
     }
 
     let mut loop_state = HudLoopState {
@@ -1281,10 +925,7 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
         last_queue_total: state.hand_queue_total.load(Ordering::SeqCst),
         toast_visible: false,
         hud_tick_active: false,
-        timer_visible: false,
         steps_visible: false,
-        chat_pill_visible: false,
-        mod_pill_visible: false,
     };
     let mut msg = MSG::default();
 
@@ -1306,12 +947,7 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
             }
             if msg.message == WM_APP_HUD_SYNC || msg.message == WM_TIMER {
                 let handles = HudWindowHandles {
-                    pill: pill_hwnd,
-                    chat_pill: chat_pill_hwnd,
-                    mod_pill: mod_pill_hwnd,
-                    guide_pill: guide_pill_hwnd,
-                    submit_pill: submit_pill_hwnd,
-                    timer_win: timer_hwnd,
+                    sidebar: sidebar_hwnd,
                     toast: toast_hwnd,
                     steps: steps_hwnd,
                 };
@@ -1321,14 +957,11 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
             DispatchMessageW(&msg);
         }
 
-        let hotkey_hwnd = if !sidebar_hwnd.is_invalid() {
-            sidebar_hwnd
-        } else {
-            pill_hwnd
-        };
-        let _ = UnregisterHotKey(hotkey_hwnd, HOTKEY_ID_TOGGLE_HAND);
-        if loop_state.hud_tick_active {
-            let _ = KillTimer(hotkey_hwnd, TIMER_ID_HUD);
+        if !sidebar_hwnd.is_invalid() {
+            let _ = UnregisterHotKey(sidebar_hwnd, HOTKEY_ID_TOGGLE_HAND);
+            if loop_state.hud_tick_active {
+                let _ = KillTimer(sidebar_hwnd, TIMER_ID_HUD);
+            }
         }
         HUD_GDI_CACHE.with(|cell| {
             if let Ok(mut cache) = cell.try_borrow_mut() {
@@ -1341,49 +974,24 @@ fn run_win32_hud_loop(state: Arc<HudSharedState>, tid_tx: std::sync::mpsc::Sende
         }
         let _ = DestroyWindow(steps_hwnd);
         let _ = DestroyWindow(toast_hwnd);
-        if !timer_hwnd.is_invalid() {
-            let _ = DestroyWindow(timer_hwnd);
-        }
-        if !submit_pill_hwnd.is_invalid() {
-            let _ = DestroyWindow(submit_pill_hwnd);
-        }
-        if !mod_pill_hwnd.is_invalid() {
-            let _ = DestroyWindow(mod_pill_hwnd);
-        }
-        if !guide_pill_hwnd.is_invalid() {
-            let _ = DestroyWindow(guide_pill_hwnd);
-        }
-        if !chat_pill_hwnd.is_invalid() {
-            let _ = DestroyWindow(chat_pill_hwnd);
-        }
         if !note_hwnd.is_invalid() {
             let _ = DestroyWindow(note_hwnd);
         }
-        let _ = DestroyWindow(pill_hwnd);
     }
 
-    if let Ok(mut guard) = state.pill_hwnd.lock() {
-        *guard = None;
-    }
-    if let Ok(mut guard) = state.chat_pill_hwnd.lock() {
-        *guard = None;
-    }
-    if let Ok(mut guard) = state.mod_pill_hwnd.lock() {
-        *guard = None;
-    }
-    if let Ok(mut guard) = state.guide_pill_hwnd.lock() {
-        *guard = None;
-    }
-    if let Ok(mut guard) = state.submit_pill_hwnd.lock() {
-        *guard = None;
-    }
-    if let Ok(mut guard) = state.timer_hwnd.lock() {
+    if let Ok(mut guard) = state.sidebar_hwnd.lock() {
         *guard = None;
     }
     if let Ok(mut guard) = state.toast_hwnd.lock() {
         *guard = None;
     }
     if let Ok(mut guard) = state.steps_hwnd.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.hand_note_hwnd.lock() {
+        *guard = None;
+    }
+    if let Ok(mut guard) = state.hand_note_edit_hwnd.lock() {
         *guard = None;
     }
 }
@@ -1401,10 +1009,7 @@ struct HudLoopState {
     last_queue_total: u32,
     toast_visible: bool,
     hud_tick_active: bool,
-    timer_visible: bool,
     steps_visible: bool,
-    chat_pill_visible: bool,
-    mod_pill_visible: bool,
 }
 
 fn sync_checked_steps_for_update(
@@ -1567,12 +1172,7 @@ fn measure_steps_layout_cached(
 }
 
 struct HudWindowHandles {
-    pill: HWND,
-    chat_pill: HWND,
-    mod_pill: HWND,
-    guide_pill: HWND,
-    submit_pill: HWND,
-    timer_win: HWND,
+    sidebar: HWND,
     toast: HWND,
     steps: HWND,
 }
@@ -1582,12 +1182,7 @@ fn sync_hud_windows(
     handles: &HudWindowHandles,
     loop_state: &mut HudLoopState,
 ) {
-    let pill_hwnd = handles.pill;
-    let chat_pill_hwnd = handles.chat_pill;
-    let mod_pill_hwnd = handles.mod_pill;
-    let guide_pill_hwnd = handles.guide_pill;
-    let submit_pill_hwnd = handles.submit_pill;
-    let timer_hwnd = handles.timer_win;
+    let sidebar_hwnd = handles.sidebar;
     let toast_hwnd = handles.toast;
     let steps_hwnd = handles.steps;
     let current_hand = state.hand_raised.load(Ordering::SeqCst);
@@ -1600,11 +1195,10 @@ fn sync_hud_windows(
         loop_state.last_hand = current_hand;
         loop_state.last_queue_pos = current_pos;
         loop_state.last_queue_total = current_total;
-        let hovered = state.pill_hovered.load(Ordering::SeqCst);
-        // SAFETY: Odświeżenie wyglądu i przezroczystości miniaturki po zmianie stanu ręki lub pozycji w kolejce.
         unsafe {
-            apply_pill_opacity(pill_hwnd, current_hand, hovered);
-            let _ = InvalidateRect(pill_hwnd, None, false);
+            if !sidebar_hwnd.is_invalid() {
+                let _ = InvalidateRect(sidebar_hwnd, None, false);
+            }
             if !current_hand {
                 hide_hand_note_popup(state, true);
             } else if let Ok(guard) = state.hand_note_hwnd.lock() {
@@ -1622,17 +1216,17 @@ fn sync_hud_windows(
     let should_tick_hud = should_show_toast || (timer_active && !timer_paused);
 
     if should_tick_hud {
-        if !loop_state.hud_tick_active {
-            // SAFETY: Włączamy timer wygaszania / odliczania wyłącznie gdy jest aktywny toast lub minutnik.
+        if !loop_state.hud_tick_active && !sidebar_hwnd.is_invalid() {
             unsafe {
-                let _ = SetTimer(pill_hwnd, TIMER_ID_HUD, 1000, None);
+                let _ = SetTimer(sidebar_hwnd, TIMER_ID_HUD, 1000, None);
             }
             loop_state.hud_tick_active = true;
         }
     } else if loop_state.hud_tick_active {
-        // SAFETY: Zatrzymujemy timer w spoczynku (0 wybudzeń wątku HUD na minutę).
-        unsafe {
-            let _ = KillTimer(pill_hwnd, TIMER_ID_HUD);
+        if !sidebar_hwnd.is_invalid() {
+            unsafe {
+                let _ = KillTimer(sidebar_hwnd, TIMER_ID_HUD);
+            }
         }
         loop_state.hud_tick_active = false;
     }
@@ -1642,7 +1236,6 @@ fn sync_hud_windows(
         if !loop_state.toast_visible || dirty {
             let (sw, sh) = get_primary_screen_size();
             let (tx, ty, tw, th) = compute_toast_rect(sw, sh);
-            // SAFETY: Pokazujemy baner wiadomości ponad innymi oknami bez zabierania aktywnego fokusu.
             unsafe {
                 let _ = SetWindowPos(
                     toast_hwnd,
@@ -1665,72 +1258,16 @@ fn sync_hud_windows(
             }
         }
     } else if loop_state.toast_visible {
-        // SAFETY: Ukrywamy baner po upływie czasu lub zamknięciu przez ucznia.
         unsafe {
             let _ = ShowWindow(toast_hwnd, SW_HIDE);
         }
         loop_state.toast_visible = false;
     }
 
-    if !timer_hwnd.is_invalid() {
-        let timer_dirty = state.timer_dirty.swap(false, Ordering::SeqCst);
-        if timer_active && timer_dirty {
-            // Timer jest renderowany na dokowanym sidebarze; ukryte okno legacy nie jest pokazywane.
-            unsafe {
-                let _ = ShowWindow(timer_hwnd, SW_HIDE);
-            }
-            loop_state.timer_visible = false;
-        }
-    }
-    if let Ok(guard) = state.sidebar_hwnd.lock() {
-        if let Some(raw) = *guard {
-            unsafe {
-                let _ = InvalidateRect(HWND(raw as *mut _), None, false);
-            }
-        }
-    }
-
-    if !timer_hwnd.is_invalid() && false {
-        let timer_dirty = false;
-        if timer_active {
-            if !loop_state.timer_visible || timer_dirty {
-                let (sw, sh) = get_primary_screen_size();
-                let (tx, ty, tw, th) = compute_timer_rect(sw, sh);
-                let keep_pos =
-                    loop_state.timer_visible && state.timer_user_moved.load(Ordering::SeqCst);
-                let flags = if keep_pos {
-                    SWP_SHOWWINDOW
-                        | SWP_NOACTIVATE
-                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOMOVE
-                        | windows::Win32::UI::WindowsAndMessaging::SWP_NOSIZE
-                } else {
-                    SWP_SHOWWINDOW | SWP_NOACTIVATE
-                };
-                // SAFETY: Pozycjonujemy i pokazujemy pływający minutnik bez zabierania fokusu.
-                unsafe {
-                    let _ = SetWindowPos(timer_hwnd, HWND_TOPMOST, tx, ty, tw, th, flags);
-                    if !keep_pos {
-                        let rgn = CreateRoundRectRgn(0, 0, tw + 1, th + 1, 18, 18);
-                        if !rgn.is_invalid() && SetWindowRgn(timer_hwnd, rgn, true) == 0 {
-                            let _ = DeleteObject(HGDIOBJ(rgn.0));
-                        }
-                    }
-                    if !loop_state.timer_visible {
-                        let _ = ShowWindow(timer_hwnd, SW_SHOWNOACTIVATE);
-                        loop_state.timer_visible = true;
-                    }
-                }
-            }
-            // SAFETY: Przerysowujemy minutnik przy tyknięciu co sekundę lub po aktualizacji stanu.
-            unsafe {
-                let _ = InvalidateRect(timer_hwnd, None, false);
-            }
-        } else if loop_state.timer_visible {
-            // SAFETY: Ukrywamy okno minutnika po zatrzymaniu/wygaśnięciu.
-            unsafe {
-                let _ = ShowWindow(timer_hwnd, SW_HIDE);
-            }
-            loop_state.timer_visible = false;
+    let _ = state.timer_dirty.swap(false, Ordering::SeqCst);
+    if !sidebar_hwnd.is_invalid() {
+        unsafe {
+            let _ = InvalidateRect(sidebar_hwnd, None, false);
         }
     }
 
@@ -1758,7 +1295,6 @@ fn sync_hud_windows(
                 measure_steps_layout_cached(steps_ver, &steps_cfg, panel_w, sh).desired_height
             };
             let (sx, sy, sw_rect, sh_rect) = compute_steps_panel_rect(sw, sh, desired_h, collapsed);
-            // SAFETY: Ustawiamy panel kroków po prawej stronie ekranu bez zabierania fokusu z okna ucznia.
             unsafe {
                 let _ = SetWindowPos(
                     steps_hwnd,
@@ -1782,7 +1318,6 @@ fn sync_hud_windows(
             }
         }
     } else if loop_state.steps_visible {
-        // SAFETY: Ukrywamy panel kroków oraz zwalniamy jego bufor bitmapy.
         unsafe {
             let _ = ShowWindow(steps_hwnd, SW_HIDE);
             HUD_GDI_CACHE.with(|cell| {
@@ -1792,104 +1327,6 @@ fn sync_hud_windows(
             });
         }
         loop_state.steps_visible = false;
-    }
-
-    let (sw, sh) = get_primary_screen_size();
-    let (_px, py, _pw, _ph) = compute_pill_rect(sw, sh);
-    let is_mod = state.is_moderator.load(Ordering::SeqCst);
-    let chat_avail = state.chat_available.load(Ordering::SeqCst);
-    if !chat_pill_hwnd.is_invalid() || !mod_pill_hwnd.is_invalid() || !guide_pill_hwnd.is_invalid()
-    {
-        let dock = crate::helper::ui_theme::compute_hud_dock_positions(
-            sw,
-            PILL_WIDTH,
-            chat_avail,
-            is_mod,
-            !guide_pill_hwnd.is_invalid(),
-            !submit_pill_hwnd.is_invalid(),
-        );
-        if !chat_pill_hwnd.is_invalid() {
-            if let Some(cx) = dock.chat_x {
-                unsafe {
-                    let _ = SetWindowPos(
-                        chat_pill_hwnd,
-                        HWND_TOPMOST,
-                        cx,
-                        py,
-                        PILL_WIDTH,
-                        PILL_HEIGHT,
-                        SWP_SHOWWINDOW | SWP_NOACTIVATE,
-                    );
-                    if !loop_state.chat_pill_visible {
-                        let _ = ShowWindow(chat_pill_hwnd, SW_SHOWNOACTIVATE);
-                        loop_state.chat_pill_visible = true;
-                    }
-                    let _ = InvalidateRect(chat_pill_hwnd, None, false);
-                }
-            } else if loop_state.chat_pill_visible {
-                unsafe {
-                    let _ = ShowWindow(chat_pill_hwnd, SW_HIDE);
-                }
-                loop_state.chat_pill_visible = false;
-            }
-        }
-        if !mod_pill_hwnd.is_invalid() {
-            if let Some(mx) = dock.mod_x {
-                unsafe {
-                    let _ = SetWindowPos(
-                        mod_pill_hwnd,
-                        HWND_TOPMOST,
-                        mx,
-                        py,
-                        54,
-                        PILL_HEIGHT,
-                        SWP_SHOWWINDOW | SWP_NOACTIVATE,
-                    );
-                    if !loop_state.mod_pill_visible {
-                        let _ = ShowWindow(mod_pill_hwnd, SW_SHOWNOACTIVATE);
-                        loop_state.mod_pill_visible = true;
-                    }
-                    let _ = InvalidateRect(mod_pill_hwnd, None, false);
-                }
-            } else if loop_state.mod_pill_visible {
-                unsafe {
-                    let _ = ShowWindow(mod_pill_hwnd, SW_HIDE);
-                }
-                loop_state.mod_pill_visible = false;
-            }
-        }
-        if !guide_pill_hwnd.is_invalid() {
-            if let Some(gx) = dock.guide_x {
-                unsafe {
-                    let _ = SetWindowPos(
-                        guide_pill_hwnd,
-                        HWND_TOPMOST,
-                        gx,
-                        py,
-                        PILL_WIDTH,
-                        PILL_HEIGHT,
-                        SWP_SHOWWINDOW | SWP_NOACTIVATE,
-                    );
-                    let _ = InvalidateRect(guide_pill_hwnd, None, false);
-                }
-            }
-        }
-        if !submit_pill_hwnd.is_invalid() {
-            if let Some(sx) = dock.submit_x {
-                unsafe {
-                    let _ = SetWindowPos(
-                        submit_pill_hwnd,
-                        HWND_TOPMOST,
-                        sx,
-                        py,
-                        PILL_WIDTH,
-                        PILL_HEIGHT,
-                        SWP_SHOWWINDOW | SWP_NOACTIVATE,
-                    );
-                    let _ = InvalidateRect(submit_pill_hwnd, None, false);
-                }
-            }
-        }
     }
 }
 
@@ -1936,105 +1373,6 @@ unsafe fn hide_hand_note_popup(state: &Arc<HudSharedState>, clear_edit: bool) {
                 let _ = SetWindowTextW(HWND(edit_raw as *mut _), PCWSTR(empty.as_ptr()));
             }
         }
-    }
-}
-
-unsafe fn is_hand_note_visible(state: &Arc<HudSharedState>) -> bool {
-    use windows::Win32::UI::WindowsAndMessaging::IsWindowVisible;
-    if let Ok(guard) = state.hand_note_hwnd.lock() {
-        if let Some(raw) = *guard {
-            return IsWindowVisible(HWND(raw as *mut _)).as_bool();
-        }
-    }
-    false
-}
-
-// SAFETY: Procedura okna Win32 dla miniaturki „Podnieś rękę”.
-unsafe extern "system" fn pill_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_SETCURSOR => {
-            if let Ok(cursor) = LoadCursorW(None, IDC_HAND) {
-                SetCursor(cursor);
-                return LRESULT(1);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_MOUSEMOVE => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                if !state.pill_hovered.swap(true, Ordering::SeqCst) {
-                    let mut tme = TRACKMOUSEEVENT {
-                        cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
-                        dwFlags: TME_LEAVE,
-                        hwndTrack: hwnd,
-                        dwHoverTime: 0,
-                    };
-                    let _ = TrackMouseEvent(&mut tme);
-                    let raised = state.hand_raised.load(Ordering::SeqCst);
-                    apply_pill_opacity(hwnd, raised, true);
-                    let _ = InvalidateRect(hwnd, None, false);
-                }
-            }
-            LRESULT(0)
-        }
-        WM_MOUSELEAVE_MSG => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                state.pill_hovered.store(false, Ordering::SeqCst);
-                let raised = state.hand_raised.load(Ordering::SeqCst);
-                apply_pill_opacity(hwnd, raised, false);
-                let _ = InvalidateRect(hwnd, None, false);
-            }
-            LRESULT(0)
-        }
-        WM_LBUTTONDOWN => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                let was_raised = state.hand_raised.load(Ordering::SeqCst);
-                if !was_raised {
-                    state.hand_raised.store(true, Ordering::SeqCst);
-                    info!(hand_raised = true, "Uczeń podniósł rękę na pulpicie");
-                    state.notify_telemetry();
-                    let hovered = state.pill_hovered.load(Ordering::SeqCst);
-                    apply_pill_opacity(hwnd, true, hovered);
-                    let _ = InvalidateRect(hwnd, None, false);
-                    show_hand_note_popup(state);
-                } else if is_hand_note_visible(state) {
-                    hide_hand_note_popup(state, false);
-                } else {
-                    show_hand_note_popup(state);
-                }
-            }
-            LRESULT(0)
-        }
-        WM_RBUTTONDOWN | WM_HOTKEY => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                let next = state.toggle_hand();
-                let hovered = state.pill_hovered.load(Ordering::SeqCst);
-                apply_pill_opacity(hwnd, next, hovered);
-                let _ = InvalidateRect(hwnd, None, false);
-                if next {
-                    show_hand_note_popup(state);
-                } else {
-                    hide_hand_note_popup(state, true);
-                }
-            }
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            paint_pill(hwnd);
-            LRESULT(0)
-        }
-        WM_APP_HUD_SYNC => LRESULT(0),
-        WM_CLOSE => LRESULT(0),
-        WM_DESTROY => {
-            PostQuitMessage(0);
-            LRESULT(0)
-        }
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
 }
 
@@ -2121,12 +1459,9 @@ unsafe extern "system" fn hand_note_wnd_proc(
                         state.clear_hand_metadata();
                         state.notify_telemetry();
                         hide_hand_note_popup(state, true);
-                        if let Ok(guard) = state.pill_hwnd.lock() {
+                        if let Ok(guard) = state.sidebar_hwnd.lock() {
                             if let Some(raw) = *guard {
-                                let p_hwnd = HWND(raw as *mut _);
-                                let hovered = state.pill_hovered.load(Ordering::SeqCst);
-                                apply_pill_opacity(p_hwnd, false, hovered);
-                                let _ = InvalidateRect(p_hwnd, None, false);
+                                let _ = InvalidateRect(HWND(raw as *mut _), None, false);
                             }
                         }
                     }
@@ -2150,528 +1485,6 @@ unsafe extern "system" fn hand_note_wnd_proc(
     }
 }
 
-unsafe extern "system" fn chat_pill_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_SETCURSOR => {
-            if let Ok(cursor) = LoadCursorW(None, IDC_HAND) {
-                SetCursor(cursor);
-                return LRESULT(1);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_LBUTTONDOWN => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                state.chat_unread.store(0, Ordering::SeqCst);
-                let cb = state.chat_open_cb.lock().ok().and_then(|g| g.clone());
-                if let Some(func) = cb {
-                    func();
-                }
-                let _ = InvalidateRect(hwnd, None, false);
-            }
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            paint_chat_pill(hwnd);
-            LRESULT(0)
-        }
-        WM_CLOSE => LRESULT(0),
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
-    }
-}
-
-unsafe extern "system" fn mod_pill_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_SETCURSOR => {
-            if let Ok(cursor) = LoadCursorW(None, IDC_HAND) {
-                SetCursor(cursor);
-                return LRESULT(1);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_LBUTTONDOWN => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                let maybe_url = state.moderator_url.lock().ok().and_then(|g| g.clone());
-                if let Some(url) = maybe_url {
-                    std::thread::spawn(move || {
-                        if let Err(err) = crate::helper::user_ops::launch_user_target("url", &url) {
-                            warn!(error = %err, "Nie udało się otworzyć panelu Moderatora");
-                        }
-                    });
-                }
-            }
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            paint_mod_pill(hwnd);
-            LRESULT(0)
-        }
-        WM_CLOSE => LRESULT(0),
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
-    }
-}
-
-unsafe extern "system" fn guide_pill_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_SETCURSOR => {
-            if let Ok(cursor) = LoadCursorW(None, IDC_HAND) {
-                SetCursor(cursor);
-                return LRESULT(1);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_LBUTTONDOWN => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                let cb = state.guide_open_cb.lock().ok().and_then(|g| g.clone());
-                if let Some(func) = cb {
-                    func();
-                }
-            }
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            paint_guide_pill(hwnd);
-            LRESULT(0)
-        }
-        WM_CLOSE => LRESULT(0),
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
-    }
-}
-
-unsafe fn paint_guide_pill(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = BeginPaint(hwnd, &mut ps);
-    if hdc.is_invalid() {
-        return;
-    }
-    let mut rect = RECT::default();
-    let _ = GetClientRect(hwnd, &mut rect);
-    draw_round_rect(
-        hdc,
-        rect,
-        crate::helper::ui_theme::HUD_PILL_RADIUS,
-        COLORREF(0x00FF_FFFF),
-        COLORREF(0x00E1_D5CB),
-        1,
-    );
-
-    let _ = SetBkMode(hdc, TRANSPARENT);
-    let font = HUD_GDI_CACHE.with(|cell| {
-        let mut c = cell.borrow_mut();
-        c.ensure_fonts();
-        c.pill_bold
-    });
-    let old_font = SelectObject(hdc, HGDIOBJ(font.0));
-    SetTextColor(hdc, COLORREF(0x00EB_6325)); // #2563EB w BGR
-    let mut icon_u16: Vec<u16> = "?".encode_utf16().collect();
-    let mut text_rect = RECT {
-        left: rect.left,
-        top: rect.top - 1,
-        right: rect.right,
-        bottom: rect.bottom,
-    };
-    DrawTextW(
-        hdc,
-        &mut icon_u16,
-        &mut text_rect,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-    );
-    SelectObject(hdc, old_font);
-    let _ = EndPaint(hwnd, &ps);
-}
-
-unsafe extern "system" fn submit_pill_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_SETCURSOR => {
-            if let Ok(cursor) = LoadCursorW(None, IDC_HAND) {
-                SetCursor(cursor);
-                return LRESULT(1);
-            }
-            DefWindowProcW(hwnd, msg, wparam, lparam)
-        }
-        WM_LBUTTONDOWN => {
-            if let Some(state) = GLOBAL_HUD_STATE.get() {
-                let cb = state.submit_open_cb.lock().ok().and_then(|g| g.clone());
-                if let Some(func) = cb {
-                    func();
-                }
-            }
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            paint_submit_pill(hwnd);
-            LRESULT(0)
-        }
-        WM_CLOSE => LRESULT(0),
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
-    }
-}
-
-unsafe fn paint_submit_pill(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = BeginPaint(hwnd, &mut ps);
-    if hdc.is_invalid() {
-        return;
-    }
-    let mut rect = RECT::default();
-    let _ = GetClientRect(hwnd, &mut rect);
-    draw_round_rect(
-        hdc,
-        rect,
-        crate::helper::ui_theme::HUD_PILL_RADIUS,
-        COLORREF(0x00FF_FFFF),
-        crate::helper::ui_theme::SUCCESS_BORDER,
-        2,
-    );
-
-    crate::helper::ui_theme::draw_icon_upload(
-        hdc,
-        (rect.left + rect.right) / 2,
-        (rect.top + rect.bottom) / 2,
-        crate::helper::ui_theme::SUCCESS_TEXT,
-    );
-    let _ = EndPaint(hwnd, &ps);
-}
-
-unsafe extern "system" fn timer_wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    const WM_NCHITTEST_MSG: u32 = 0x0084;
-    const WM_EXITSIZEMOVE_MSG: u32 = 0x0232;
-    const HTCAPTION_VAL: isize = 2;
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_NCHITTEST_MSG => LRESULT(HTCAPTION_VAL),
-        WM_EXITSIZEMOVE_MSG => {
-            if let Some(s) = GLOBAL_HUD_STATE.get() {
-                s.timer_user_moved.store(true, Ordering::SeqCst);
-            }
-            LRESULT(0)
-        }
-        WM_PAINT => {
-            paint_timer_pill(hwnd);
-            LRESULT(0)
-        }
-        WM_CLOSE => LRESULT(0),
-        _ => DefWindowProcW(hwnd, msg, wparam, lparam),
-    }
-}
-
-unsafe fn paint_timer_pill(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = BeginPaint(hwnd, &mut ps);
-    if hdc.is_invalid() {
-        return;
-    }
-    let mut rect = RECT::default();
-    let _ = GetClientRect(hwnd, &mut rect);
-
-    let (active, paused, rem_secs, total_secs, label) = GLOBAL_HUD_STATE
-        .get()
-        .map(|s| {
-            let active = s.timer_active.load(Ordering::SeqCst);
-            let paused = s.timer_paused.load(Ordering::SeqCst);
-            let rem = if !active {
-                0
-            } else if paused {
-                s.timer_remaining_secs.load(Ordering::SeqCst)
-            } else {
-                let diff = s
-                    .timer_ends_at_ms
-                    .load(Ordering::SeqCst)
-                    .saturating_sub(now_epoch_ms());
-                if diff <= 0 {
-                    0
-                } else {
-                    u32::try_from((diff as u64).div_ceil(1000)).unwrap_or(5400)
-                }
-            };
-            let total = s.timer_total_secs.load(Ordering::SeqCst).max(rem).max(1);
-            let lbl = s.timer_label.lock().map(|g| g.clone()).unwrap_or_default();
-            (active, paused, rem, total, lbl)
-        })
-        .unwrap_or((false, false, 0, 1, String::new()));
-
-    let dark = crate::helper::ui_theme::is_windows_dark_mode();
-    let (bg, border, text_c, sub_c, track_c, fill_c) = if active && !paused && rem_secs <= 10 {
-        (
-            if dark {
-                crate::helper::ui_theme::rgb(69, 10, 10)
-            } else {
-                crate::helper::ui_theme::DANGER_SOFT
-            },
-            crate::helper::ui_theme::DANGER,
-            if dark {
-                crate::helper::ui_theme::rgb(254, 202, 202)
-            } else {
-                crate::helper::ui_theme::DANGER_TEXT
-            },
-            if dark {
-                crate::helper::ui_theme::rgb(252, 165, 165)
-            } else {
-                crate::helper::ui_theme::DANGER_TEXT
-            },
-            crate::helper::ui_theme::rgb(254, 202, 202),
-            crate::helper::ui_theme::DANGER,
-        )
-    } else if active && !paused && rem_secs <= 60 {
-        (
-            if dark {
-                crate::helper::ui_theme::rgb(69, 26, 3)
-            } else {
-                crate::helper::ui_theme::WARN_SOFT
-            },
-            crate::helper::ui_theme::WARN,
-            if dark {
-                crate::helper::ui_theme::rgb(253, 230, 138)
-            } else {
-                crate::helper::ui_theme::WARN_TEXT
-            },
-            if dark {
-                crate::helper::ui_theme::rgb(252, 211, 77)
-            } else {
-                crate::helper::ui_theme::WARN_TEXT
-            },
-            crate::helper::ui_theme::rgb(253, 230, 138),
-            crate::helper::ui_theme::WARN,
-        )
-    } else {
-        (
-            if dark {
-                crate::helper::ui_theme::DARK_SURFACE
-            } else {
-                crate::helper::ui_theme::SURFACE
-            },
-            if dark {
-                crate::helper::ui_theme::DARK_BORDER
-            } else {
-                crate::helper::ui_theme::BORDER
-            },
-            if dark {
-                crate::helper::ui_theme::DARK_TEXT
-            } else {
-                crate::helper::ui_theme::TEXT_PRIMARY
-            },
-            if dark {
-                crate::helper::ui_theme::DARK_TEXT_MUTED
-            } else {
-                crate::helper::ui_theme::TEXT_SECONDARY
-            },
-            if dark {
-                crate::helper::ui_theme::DARK_SURFACE_SOFT
-            } else {
-                crate::helper::ui_theme::BORDER_SUBTLE
-            },
-            crate::helper::ui_theme::PRIMARY,
-        )
-    };
-    draw_round_rect(hdc, rect, 18, bg, border, 2);
-
-    // Żywy pasek postępu u dołu pigułki minutnika
-    let pad_x = 14;
-    let bar_w = (rect.right - rect.left - pad_x * 2).max(20);
-    let track_rc = RECT {
-        left: rect.left + pad_x,
-        top: rect.bottom - 9,
-        right: rect.left + pad_x + bar_w,
-        bottom: rect.bottom - 5,
-    };
-    draw_round_rect(hdc, track_rc, 4, track_c, track_c, 1);
-    let frac = (rem_secs as f32 / total_secs as f32).clamp(0.0, 1.0);
-    let fill_w = (bar_w as f32 * frac).round() as i32;
-    if fill_w > 2 {
-        let fill_rc = RECT {
-            left: track_rc.left,
-            top: track_rc.top,
-            right: (track_rc.left + fill_w).min(track_rc.right),
-            bottom: track_rc.bottom,
-        };
-        draw_round_rect(hdc, fill_rc, 4, fill_c, fill_c, 1);
-    }
-
-    let _ = SetBkMode(hdc, TRANSPARENT);
-    let (time_font, sub_font) = HUD_GDI_CACHE.with(|cell| {
-        let mut c = cell.borrow_mut();
-        c.ensure_fonts();
-        (c.steps_title, c.steps_subtitle)
-    });
-
-    let old_font = SelectObject(hdc, HGDIOBJ(time_font.0));
-    SetTextColor(hdc, text_c);
-    let cx = rect.left + 22;
-    let cy = (rect.top + rect.bottom - 8) / 2;
-    crate::helper::ui_theme::draw_icon_clock(hdc, cx, cy, 7, fill_c);
-    let prefix = if paused { "Pauza " } else { "" };
-    let time_text = format!("{prefix}{}", format_timer_mmss(rem_secs));
-    let mut time_u16: Vec<u16> = time_text.encode_utf16().collect();
-    let mut time_rc = RECT {
-        left: 36,
-        top: 2,
-        right: if label.is_empty() {
-            rect.right - 12
-        } else {
-            116
-        },
-        bottom: rect.bottom - 10,
-    };
-    DrawTextW(
-        hdc,
-        &mut time_u16,
-        &mut time_rc,
-        if label.is_empty() {
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE
-        } else {
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE
-        },
-    );
-
-    if !label.is_empty() {
-        SelectObject(hdc, HGDIOBJ(sub_font.0));
-        SetTextColor(hdc, sub_c);
-        let mut lbl_u16: Vec<u16> = label.encode_utf16().collect();
-        let mut lbl_rc = RECT {
-            left: 112,
-            top: 2,
-            right: (rect.right - 12).max(116),
-            bottom: rect.bottom - 10,
-        };
-        DrawTextW(
-            hdc,
-            &mut lbl_u16,
-            &mut lbl_rc,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE,
-        );
-    }
-
-    SelectObject(hdc, old_font);
-    let _ = EndPaint(hwnd, &ps);
-}
-
-unsafe fn paint_chat_pill(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = BeginPaint(hwnd, &mut ps);
-    if hdc.is_invalid() {
-        return;
-    }
-    let mut rect = RECT::default();
-    let _ = GetClientRect(hwnd, &mut rect);
-    let unread = GLOBAL_HUD_STATE
-        .get()
-        .map(|s| s.chat_unread.load(Ordering::SeqCst))
-        .unwrap_or(0);
-
-    let (bg, border, bw) = if unread > 0 {
-        (
-            COLORREF(0x00FF_F7ED),
-            COLORREF(0x00EB_6325), // #2563EB w BGR
-            2,
-        )
-    } else {
-        (COLORREF(0x00FF_FFFF), COLORREF(0x00E1_D5CB), 1)
-    };
-    draw_round_rect(
-        hdc,
-        rect,
-        crate::helper::ui_theme::HUD_PILL_RADIUS,
-        bg,
-        border,
-        bw,
-    );
-
-    crate::helper::ui_theme::draw_icon_chat(
-        hdc,
-        (rect.left + rect.right) / 2,
-        (rect.top + rect.bottom) / 2,
-        crate::helper::ui_theme::PRIMARY,
-    );
-
-    if unread > 0 {
-        let dot = RECT {
-            left: rect.right - 13,
-            top: 3,
-            right: rect.right - 3,
-            bottom: 13,
-        };
-        draw_round_rect(
-            hdc,
-            dot,
-            10,
-            COLORREF(0x0044_44EF), // #EF4444
-            COLORREF(0x00FF_FFFF),
-            1,
-        );
-    }
-
-    let _ = EndPaint(hwnd, &ps);
-}
-
-unsafe fn paint_mod_pill(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = BeginPaint(hwnd, &mut ps);
-    if hdc.is_invalid() {
-        return;
-    }
-    let mut rect = RECT::default();
-    let _ = GetClientRect(hwnd, &mut rect);
-    draw_round_rect(
-        hdc,
-        rect,
-        20,
-        COLORREF(0x00FF_F6EF), // #EFF6FF
-        COLORREF(0x00EB_6325), // #2563EB
-        2,
-    );
-    let _ = SetBkMode(hdc, TRANSPARENT);
-    let font = HUD_GDI_CACHE.with(|cell| {
-        let mut c = cell.borrow_mut();
-        c.ensure_fonts();
-        c.steps_badge
-    });
-    let old_font = SelectObject(hdc, HGDIOBJ(font.0));
-    SetTextColor(hdc, COLORREF(0x00AF_401E)); // #1E40AF
-    let mut lbl: Vec<u16> = "MOD".encode_utf16().collect();
-    let mut text_rect = RECT {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-    };
-    DrawTextW(
-        hdc,
-        &mut lbl,
-        &mut text_rect,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-    );
-    SelectObject(hdc, old_font);
-    let _ = EndPaint(hwnd, &ps);
-}
-
 // SAFETY: Procedura okna Win32 dla banera wiadomości od nauczyciela.
 unsafe extern "system" fn toast_wnd_proc(
     hwnd: HWND,
@@ -2684,7 +1497,7 @@ unsafe extern "system" fn toast_wnd_proc(
         WM_LBUTTONDOWN | WM_RBUTTONDOWN => {
             if let Some(state) = GLOBAL_HUD_STATE.get() {
                 state.toast_expires_ms.store(0, Ordering::SeqCst);
-                if let Ok(guard) = state.pill_hwnd.lock() {
+                if let Ok(guard) = state.sidebar_hwnd.lock() {
                     if let Some(raw) = *guard {
                         let _ = PostMessageW(
                             HWND(raw as *mut _),
@@ -2832,7 +1645,7 @@ unsafe extern "system" fn steps_wnd_proc(
                             .steps_collapsed
                             .store(!was_collapsed, Ordering::SeqCst);
                         state.steps_dirty.store(true, Ordering::SeqCst);
-                        if let Ok(guard) = state.pill_hwnd.lock() {
+                        if let Ok(guard) = state.sidebar_hwnd.lock() {
                             if let Some(raw) = *guard {
                                 let _ = PostMessageW(
                                     HWND(raw as *mut _),
@@ -2866,109 +1679,6 @@ unsafe extern "system" fn steps_wnd_proc(
         WM_CLOSE => LRESULT(0),
         _ => DefWindowProcW(hwnd, msg, wparam, lparam),
     }
-}
-
-// SAFETY: Wywoływana wyłącznie w `WM_PAINT` dla `pill_hwnd`.
-unsafe fn paint_pill(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = BeginPaint(hwnd, &mut ps);
-    if hdc.is_invalid() {
-        return;
-    }
-
-    let mut rect = RECT::default();
-    let _ = GetClientRect(hwnd, &mut rect);
-
-    let (raised, hovered, queue_pos) = GLOBAL_HUD_STATE
-        .get()
-        .map(|s| {
-            (
-                s.hand_raised.load(Ordering::SeqCst),
-                s.pill_hovered.load(Ordering::SeqCst),
-                s.hand_queue_pos.load(Ordering::SeqCst),
-            )
-        })
-        .unwrap_or((false, false, 0));
-
-    let (bg_color, border_color, border_width, icon_color) = if raised {
-        (
-            COLORREF(0x00EB_FBFF), // #FFFBEB (ciepła biel)
-            COLORREF(0x000B_9EF5), // #F59E0B (bursztyn)
-            2,
-            COLORREF(0x0006_77D9), // #D97706
-        )
-    } else if hovered {
-        (
-            COLORREF(0x00FF_FFFF), // #FFFFFF
-            COLORREF(0x0069_5547), // #475569 (wyraźna ramka hover)
-            2,
-            COLORREF(0x002A_170F), // #0F172A
-        )
-    } else {
-        (
-            COLORREF(0x00FF_FFFF), // #FFFFFF
-            COLORREF(0x00B8_A394), // #94A3B8 (czytelna ramka spoczynku)
-            2,
-            COLORREF(0x003B_291E), // #1E293B
-        )
-    };
-
-    let radius = crate::helper::ui_theme::HUD_PILL_RADIUS;
-    draw_round_rect(hdc, rect, radius, bg_color, border_color, border_width);
-
-    let _ = SetBkMode(hdc, TRANSPARENT);
-    let (font, badge_font) = HUD_GDI_CACHE.with(|cell| {
-        let mut c = cell.borrow_mut();
-        c.ensure_fonts();
-        let main = if raised { c.pill_bold } else { c.pill_normal };
-        (main, c.pill_badge)
-    });
-    let old_font = SelectObject(hdc, HGDIOBJ(font.0));
-    SetTextColor(hdc, icon_color);
-
-    let mut icon_u16: Vec<u16> = "✋".encode_utf16().collect();
-    let mut text_rect = RECT {
-        left: rect.left,
-        top: rect.top - 1,
-        right: rect.right,
-        bottom: rect.bottom,
-    };
-    DrawTextW(
-        hdc,
-        &mut icon_u16,
-        &mut text_rect,
-        DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-    );
-
-    if raised && queue_pos > 0 {
-        let badge_rect = RECT {
-            left: (rect.right - 22).max(rect.left),
-            top: rect.top + 1,
-            right: rect.right - 1,
-            bottom: (rect.top + 17).min(rect.bottom),
-        };
-        draw_round_rect(
-            hdc,
-            badge_rect,
-            10,
-            COLORREF(0x0006_77D9), // #D97706
-            COLORREF(0x00FF_FFFF),
-            1,
-        );
-        let _ = SelectObject(hdc, HGDIOBJ(badge_font.0));
-        SetTextColor(hdc, COLORREF(0x00FF_FFFF));
-        let mut q_u16: Vec<u16> = format!("#{queue_pos}").encode_utf16().collect();
-        let mut q_rc = badge_rect;
-        DrawTextW(
-            hdc,
-            &mut q_u16,
-            &mut q_rc,
-            DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-        );
-    }
-
-    SelectObject(hdc, old_font);
-    let _ = EndPaint(hwnd, &ps);
 }
 
 // SAFETY: Wywoływana wyłącznie w `WM_PAINT` dla `hand_note_hwnd`.
@@ -3656,12 +2366,12 @@ mod tests {
     use super::*;
 
     #[test]
-    fn computes_pill_and_toast_positions_within_screen_bounds() {
-        let (px, py, pw, ph) = compute_pill_rect(1920, 1080);
-        assert_eq!(pw, PILL_WIDTH);
-        assert_eq!(ph, PILL_HEIGHT);
-        assert!(px > 1600 && px + pw <= 1920);
-        assert!(py >= 900 && py + ph <= 1080);
+    fn computes_hand_note_and_toast_positions_within_screen_bounds() {
+        let (nx, ny, nw, nh) = compute_hand_note_rect(1920, 1080);
+        assert_eq!(nw, HAND_NOTE_WIDTH);
+        assert_eq!(nh, HAND_NOTE_HEIGHT);
+        assert!(nx > 1200 && nx + nw <= 1920);
+        assert!(ny >= 600 && ny + nh <= 1080);
 
         let (tx, ty, tw, th) = compute_toast_rect(1920, 1080);
         assert_eq!(tw, TOAST_WIDTH);
@@ -3759,13 +2469,7 @@ mod tests {
     }
 
     #[test]
-    fn computes_timer_rect_mmss_and_steps_mask() {
-        let (tx, ty, tw, th) = compute_timer_rect(1920, 1080);
-        assert_eq!(tw, 244);
-        assert_eq!(th, 46);
-        assert_eq!(ty, 12);
-        assert_eq!(tx, (1920 - 244) / 2);
-
+    fn formats_timer_mmss_and_steps_mask() {
         assert_eq!(format_timer_mmss(0), "00:00");
         assert_eq!(format_timer_mmss(65), "01:05");
         assert_eq!(format_timer_mmss(900), "15:00");

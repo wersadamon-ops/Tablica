@@ -2,6 +2,10 @@ target/
 web/node_modules/
 web/dist/
 dist/
+Cargo.lock
+web/package-lock.json
+docs/archive/
+*.map
 *.log
 *.pdb
 *.exe

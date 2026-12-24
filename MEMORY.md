@@ -1,12 +1,13 @@
 # Pamięć projektu: Tablica
 
-Ostatnia aktualizacja: **2026-12-23**
+Ostatnia aktualizacja: **2026-12-24**
 Pełne archiwum historii: [docs/archive/MEMORY_ARCHIVE.md](docs/archive/MEMORY_ARCHIVE.md)
 
 ## Aktualny stan
-- **Wersja:** `4.2.3` (`Cargo.toml` + `project.manifest.json`).
+- **Wersja:** `4.2.4` (`Cargo.toml` + `project.manifest.json`).
 - **Stos:** Rust (`crates/protocol`, `crates/agent`, `crates/server`, Win32) + TypeScript/Vite/Biome/Vitest (`web/`).
-- **Ostatnie wydanie (`v4.2.3`):** naprawa przycisku „Aktualizuj teraz” (`self_updater.rs`: timeout 15s, 3 próby retry na błędy sieci/5xx, blokada współbieżnego `applying` z resetem przy błędzie; `web/src/main.ts`: natychmiastowy feedback „Pobieranie...”, toast i debounce).
+- **Ostatnie wydanie (`v4.2.4`):** usunięcie pozostałości po 6 starych pływających pigułkach w `student_hud.rs` (redukcja kodu `-1626` linii), usunięcie martwych plików (`MIGRATION_MAP.md`, `tests/studio_ui_smoke.mjs`, `.gemini/skills/tablica-standards/SKILL.md`), rozszerzenie `.antigravityignore` (`Cargo.lock`, `web/package-lock.json`, `docs/archive/`, `*.map`).
+- **Poprzednie wydanie (`v4.2.3`):** naprawa przycisku „Aktualizuj teraz” (`self_updater.rs`: timeout 15s, 3 próby retry na błędy sieci/5xx, blokada współbieżnego `applying` z resetem przy błędzie; `web/src/main.ts`: natychmiastowy feedback „Pobieranie...”, toast i debounce).
 - **Poprzednie wydanie (`v4.2.1`):** podgląd ekranu w wąskim oknie (`<= 340 px`), pole `screen_blanked: bool` w protokole, status „Ekran wygaszony” zamiast fałszywego `offline`, `SetThreadExecutionState` w usłudze agenta.
 - **Poprzednie kluczowe zmiany:**
   - `v4.2.0` / `v8.6`: Student Tactile AppBar Sidebar (`crates/agent/src/helper/student_sidebar.rs`, `tiny-skia = "0.11"`).
@@ -17,6 +18,7 @@ Pełne archiwum historii: [docs/archive/MEMORY_ARCHIVE.md](docs/archive/MEMORY_A
 
 ## Aktywne ustalenia i zgody
 - **Stała zgoda na release:** Po każdej nietrywialnej zmianie w `crates/` lub `web/` uruchamiaj pełny pipeline z `.agents/skills/tablica-release/SKILL.md` (`qa-gate.ps1` → `build-release.ps1` → `SHA256SUMS.txt` → `git push` → `gh release create` do `wersadamon-ops/Tablica-Releases` → czyszczenie starego procesu `TablicaNauczyciel.exe`).
+- **Autonomia bez zbędnych pytań (2026-12-24):** Nie pytać użytkownika o oczywiste kroki techniczne (np. zbudowanie brakującego `AsystentUcznia.exe` czy uruchomienie release po `QA GATE: ALL PASS`) — wykonywać je od razu.
 - **Start ze skrótu:** `TablicaNauczyciel.exe` przy starcie ze skrótu sprawdza aktualizację i bezpiecznie przejmuje starszy proces.
 
 ## Do sprawdzenia na kolejną sesję
