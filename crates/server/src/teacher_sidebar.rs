@@ -852,31 +852,58 @@ fn guard_hooks() -> &'static Mutex<Vec<isize>> {
 
 pub fn compute_clamped_window_rect(
     win_rc: RECT,
-    work_left: i32,
+    work_rc: RECT,
     sidebar_left: i32,
     resizable: bool,
 ) -> Option<RECT> {
     const SHADOW_PAD: i32 = 7;
-    let target_right = sidebar_left + if resizable { SHADOW_PAD } else { 0 };
-    if win_rc.right <= target_right + 1 {
-        return None;
-    }
+    let shadow = if resizable { SHADOW_PAD } else { 0 };
     let w = (win_rc.right - win_rc.left).max(1);
     let h = (win_rc.bottom - win_rc.top).max(1);
-    let avail_w = (target_right - work_left).max(200);
-    let (new_left, new_w) = if w <= avail_w {
-        ((target_right - w).max(work_left), w)
-    } else if resizable {
-        (work_left, avail_w)
+
+    let mut new_left = win_rc.left;
+    let mut new_w = w;
+    let target_right = work_rc.right.min(sidebar_left) + shadow;
+    if win_rc.right > target_right + 1 {
+        let avail_w = (target_right - work_rc.left).max(200);
+        if w <= avail_w {
+            new_left = (target_right - w).max(work_rc.left);
+        } else {
+            new_left = work_rc.left;
+            if resizable {
+                new_w = avail_w;
+            }
+        }
+    }
+
+    let mut new_top = win_rc.top;
+    let mut new_h = h;
+    let target_bottom = work_rc.bottom + shadow;
+    if win_rc.bottom > target_bottom + 1 {
+        let avail_h = (target_bottom - work_rc.top).max(160);
+        if h <= avail_h {
+            new_top = (target_bottom - h).max(work_rc.top);
+        } else {
+            new_top = work_rc.top;
+            if resizable {
+                new_h = avail_h;
+            }
+        }
+    }
+    if new_top < work_rc.top {
+        new_top = work_rc.top;
+    }
+
+    if new_left == win_rc.left && new_top == win_rc.top && new_w == w && new_h == h {
+        None
     } else {
-        (work_left, w)
-    };
-    Some(RECT {
-        left: new_left,
-        top: win_rc.top,
-        right: new_left + new_w,
-        bottom: win_rc.top + h,
-    })
+        Some(RECT {
+            left: new_left,
+            top: new_top,
+            right: new_left + new_w,
+            bottom: new_top + new_h,
+        })
+    }
 }
 
 fn is_shell_window_class(class_name: &str) -> bool {
@@ -951,9 +978,7 @@ fn clamp_window_if_overlapping(target: HWND) {
             return;
         }
         let resizable = (style & WS_THICKFRAME.0) != 0;
-        if let Some(new_rc) =
-            compute_clamped_window_rect(rc, mi.rcWork.left, sidebar_left, resizable)
-        {
+        if let Some(new_rc) = compute_clamped_window_rect(rc, mi.rcWork, sidebar_left, resizable) {
             let _ = SetWindowPos(
                 target,
                 HWND::default(),
@@ -1439,22 +1464,30 @@ mod tests {
 
     #[test]
     fn compute_clamped_window_rect_blocks_teacher_sidebar_overlap() {
+        let work = RECT {
+            left: 0,
+            top: 0,
+            right: 1212,
+            bottom: 720,
+        };
         let ok = RECT {
             left: 50,
             top: 50,
             right: 900,
             bottom: 700,
         };
-        assert_eq!(compute_clamped_window_rect(ok, 0, 1212, true), None);
+        assert_eq!(compute_clamped_window_rect(ok, work, 1212, true), None);
 
         let overlap = RECT {
             left: 600,
             top: 80,
             right: 1280,
-            bottom: 720,
+            bottom: 760,
         };
-        let clamped = compute_clamped_window_rect(overlap, 0, 1212, true).expect("clamped");
+        let clamped = compute_clamped_window_rect(overlap, work, 1212, true).expect("clamped");
         assert_eq!(clamped.right, 1219);
         assert_eq!(clamped.left, 1219 - 680);
+        assert_eq!(clamped.bottom, 727);
+        assert_eq!(clamped.top, 727 - 680);
     }
 }
