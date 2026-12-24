@@ -1,23 +1,10 @@
 /* ============================================================================
- * Tablica v7.0 — Teacher Cockpit Stylesheet (Linear × Apple Classroom)
- * Clean, zero-!important-spam CSS driven by OKLCH tokens from tokens.css.
+ * Tablica — Teacher Cockpit Stylesheet (Kyoto Tactile)
+ * Calm, minimalist surface driven by OKLCH tokens from tokens.css.
  * ============================================================================ */
 
 body {
-  background-image:
-    radial-gradient(
-      ellipse 70% 42% at 18% -10%,
-      color-mix(in oklab, var(--accent) 14%, transparent),
-      transparent 62%
-    ),
-    radial-gradient(
-      ellipse 55% 38% at 88% -8%,
-      color-mix(in oklab, #06b6d4 11%, transparent),
-      transparent 60%
-    ),
-    radial-gradient(circle, var(--dot-grid) 1px, transparent 1px);
-  background-size: 100% 100%, 100% 100%, 22px 22px;
-  background-attachment: fixed;
+  background-color: var(--bg);
 }
 
 /* ============================================================================
@@ -41,12 +28,16 @@ body {
   text-decoration: none;
   cursor: pointer;
   white-space: nowrap;
-  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+  transition: background 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 100ms ease;
 }
 
 .btn:hover:not(:disabled) {
   background: var(--surface-hover);
   border-color: var(--border-strong);
+}
+
+.btn:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .btn:disabled {

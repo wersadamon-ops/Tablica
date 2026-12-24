@@ -326,6 +326,25 @@ fn draw_active_indicator(pixmap: &mut Pixmap, rc: &RECT, color: Color) {
     fill_round_rect(pixmap, 1.5, y, 3.5, h, 2.0, color);
 }
 
+fn draw_focus_ring(pixmap: &mut Pixmap, rc: &RECT, radius: f32) {
+    let x = rc.left as f32 - 1.5;
+    let y = rc.top as f32 - 1.5;
+    let w = (rc.right - rc.left) as f32 + 3.0;
+    let h = (rc.bottom - rc.top) as f32 + 3.0;
+    if let Some(shader) = LinearGradient::new(
+        Point::from_xy(x, y),
+        Point::from_xy(x + w, y + h),
+        vec![
+            GradientStop::new(0.0, rgba_u8(0, 194, 255, 255)),
+            GradientStop::new(1.0, rgba_u8(0, 119, 230, 255)),
+        ],
+        SpreadMode::Pad,
+        Transform::identity(),
+    ) {
+        stroke_round_rect(pixmap, x, y, w, h, radius + 1.5, 2.5, shader);
+    }
+}
+
 fn draw_tile(
     pixmap: &mut Pixmap,
     rc: &RECT,
@@ -337,6 +356,20 @@ fn draw_tile(
     let y = rc.top as f32;
     let w = (rc.right - rc.left) as f32;
     let h = (rc.bottom - rc.top) as f32;
+    let r = 14.0;
+
+    // Miękki cień pod kafelkiem (Kyoto Tactile)
+    let shadow_alpha = if dark { 75 } else { 22 };
+    fill_round_rect(
+        pixmap,
+        x,
+        y + 2.5,
+        w,
+        h,
+        r,
+        rgba_u8(15, 23, 42, shadow_alpha),
+    );
+
     if let Some((c0, c1)) = accent {
         if let Some(shader) = LinearGradient::new(
             Point::from_xy(x, y),
@@ -345,7 +378,7 @@ fn draw_tile(
             SpreadMode::Pad,
             Transform::identity(),
         ) {
-            if let Some(path) = rounded_rect_path(x, y, w, h, 14.0) {
+            if let Some(path) = rounded_rect_path(x, y, w, h, r) {
                 let paint = Paint {
                     shader,
                     anti_alias: true,
@@ -361,26 +394,154 @@ fn draw_tile(
             }
         }
     } else {
-        let bg = if hovered {
-            if dark {
-                rgba_u8(46, 55, 72, 255)
+        let bg = if dark {
+            if hovered {
+                rgba_u8(50, 54, 64, 255)
             } else {
-                rgba_u8(239, 246, 255, 255)
+                rgba_u8(40, 43, 51, 255)
             }
-        } else if dark {
-            rgba_u8(30, 35, 45, 255)
         } else {
             rgba_u8(255, 255, 255, 255)
         };
-        fill_round_rect(pixmap, x, y, w, h, 14.0, bg);
-        let border = if hovered {
-            rgba_u8(37, 99, 235, 255)
-        } else if dark {
-            rgba_u8(51, 65, 85, 255)
+        fill_round_rect(pixmap, x, y, w, h, r, bg);
+        let border = if dark {
+            rgba_u8(56, 60, 71, 220)
         } else {
-            rgba_u8(226, 232, 240, 255)
+            rgba_u8(226, 229, 236, 255)
         };
-        stroke_round_rect(pixmap, x, y, w, h, 14.0, 1.5, Shader::SolidColor(border));
+        stroke_round_rect(
+            pixmap,
+            x + 0.5,
+            y + 0.5,
+            w - 1.0,
+            h - 1.0,
+            r,
+            1.0,
+            Shader::SolidColor(border),
+        );
+    }
+
+    if hovered {
+        draw_focus_ring(pixmap, rc, r);
+    }
+}
+
+fn draw_teacher_icon(
+    pixmap: &mut Pixmap,
+    id: TeacherSidebarSlotId,
+    rc: &RECT,
+    color: Color,
+    snap: &TeacherSidebarSnapshot,
+) {
+    let cx = (rc.left + rc.right) as f32 * 0.5;
+    let cy = rc.top as f32 + 16.0;
+    let mut paint = Paint::default();
+    paint.set_color(color);
+    paint.anti_alias = true;
+    let stroke = Stroke {
+        width: 1.8,
+        line_cap: LineCap::Round,
+        line_join: LineJoin::Round,
+        ..Default::default()
+    };
+
+    match id {
+        TeacherSidebarSlotId::OpenPanel => {
+            // 4 małe zaokrąglone kwadraty (siatka klasy)
+            let s = 4.6;
+            let g = 2.6;
+            for dx in [-1.0_f32, 0.0] {
+                for dy in [-1.0_f32, 0.0] {
+                    fill_round_rect(
+                        pixmap,
+                        cx + dx * (s + g) + g * 0.5,
+                        cy + dy * (s + g) + g * 0.5,
+                        s,
+                        s,
+                        1.4,
+                        color,
+                    );
+                }
+            }
+        }
+        TeacherSidebarSlotId::HandsQueue => {
+            // Prosta wektorowa dłoń / wskaźnik kolejki
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 4.5, cy + 5.0);
+            pb.line_to(cx - 4.5, cy - 1.0);
+            pb.move_to(cx - 1.5, cy + 4.5);
+            pb.line_to(cx - 1.5, cy - 5.0);
+            pb.move_to(cx + 1.5, cy + 4.5);
+            pb.line_to(cx + 1.5, cy - 4.0);
+            pb.move_to(cx + 4.5, cy + 5.0);
+            pb.line_to(cx + 4.5, cy - 0.5);
+            pb.move_to(cx - 4.5, cy + 5.0);
+            pb.line_to(cx + 4.5, cy + 5.0);
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        TeacherSidebarSlotId::LockAll => {
+            // Kłódka (zamknięta gdy all_locked, otwarta gdy nie)
+            fill_round_rect(pixmap, cx - 5.5, cy - 0.5, 11.0, 8.0, 2.0, color);
+            let mut pb = PathBuilder::new();
+            if snap.all_locked {
+                pb.move_to(cx - 3.2, cy - 0.5);
+                pb.line_to(cx - 3.2, cy - 4.0);
+                pb.cubic_to(cx - 3.2, cy - 6.8, cx + 3.2, cy - 6.8, cx + 3.2, cy - 4.0);
+                pb.line_to(cx + 3.2, cy - 0.5);
+            } else {
+                pb.move_to(cx - 3.2, cy - 0.5);
+                pb.line_to(cx - 3.2, cy - 4.5);
+                pb.cubic_to(cx - 3.2, cy - 7.3, cx + 3.2, cy - 7.3, cx + 3.2, cy - 4.5);
+            }
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        TeacherSidebarSlotId::Demo => {
+            // Ekran z trójkątem play
+            stroke_round_rect(
+                pixmap,
+                cx - 7.5,
+                cy - 5.0,
+                15.0,
+                10.5,
+                2.2,
+                1.8,
+                Shader::SolidColor(color),
+            );
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 2.0, cy - 2.6);
+            pb.line_to(cx + 3.2, cy + 0.25);
+            pb.line_to(cx - 2.0, cy + 3.1);
+            pb.close();
+            if let Some(path) = pb.finish() {
+                pixmap.fill_path(
+                    &path,
+                    &paint,
+                    FillRule::Winding,
+                    Transform::identity(),
+                    None,
+                );
+            }
+        }
+        TeacherSidebarSlotId::OpenBrowser => {
+            // Ikona external link
+            let mut pb = PathBuilder::new();
+            pb.move_to(cx - 5.0, cy - 1.5);
+            pb.line_to(cx - 5.0, cy + 5.0);
+            pb.line_to(cx + 2.0, cy + 5.0);
+            pb.move_to(cx - 0.5, cy + 0.5);
+            pb.line_to(cx + 5.0, cy - 5.0);
+            pb.move_to(cx + 1.0, cy - 5.0);
+            pb.line_to(cx + 5.0, cy - 5.0);
+            pb.line_to(cx + 5.0, cy - 1.0);
+            if let Some(path) = pb.finish() {
+                pixmap.stroke_path(&path, &paint, &stroke, Transform::identity(), None);
+            }
+        }
+        TeacherSidebarSlotId::ToggleCollapse => {}
     }
 }
 
@@ -394,20 +555,27 @@ pub fn render_teacher_sidebar_pixmap(
     let mut pixmap = Pixmap::new(w, h)?;
 
     pixmap.fill(if snap.dark_mode {
-        rgba_u8(18, 21, 28, 255)
+        rgba_u8(29, 31, 36, 255)
     } else {
-        rgba_u8(246, 248, 252, 255)
+        rgba_u8(245, 245, 247, 255)
     });
 
     if let Some(sep) = SkRect::from_xywh(0.0, 0.0, 1.0, h as f32) {
         let mut paint = Paint::default();
         paint.set_color(if snap.dark_mode {
-            rgba_u8(38, 44, 58, 255)
+            rgba_u8(56, 60, 71, 255)
         } else {
-            rgba_u8(226, 232, 240, 255)
+            rgba_u8(226, 229, 236, 255)
         });
         pixmap.fill_rect(sep, &paint, Transform::identity(), None);
     }
+
+    let icon_fg = if snap.dark_mode {
+        rgba_u8(244, 245, 248, 255)
+    } else {
+        rgba_u8(28, 30, 38, 255)
+    };
+    let white = rgba_u8(255, 255, 255, 255);
 
     let slots = compute_sidebar_slots(h as i32, w as i32, snap);
     for (id, rc) in slots {
@@ -419,43 +587,67 @@ pub fn render_teacher_sidebar_pixmap(
                     &rc,
                     snap.dark_mode,
                     hovered,
-                    Some((rgba_u8(37, 99, 235, 255), rgba_u8(79, 70, 229, 255))),
+                    Some((rgba_u8(0, 153, 255, 255), rgba_u8(0, 119, 230, 255))),
                 );
+                draw_teacher_icon(&mut pixmap, id, &rc, white, snap);
             }
             TeacherSidebarSlotId::HandsQueue => {
-                let accent = (snap.raised_hands_count > 0)
-                    .then_some((rgba_u8(255, 107, 74, 255), rgba_u8(245, 158, 11, 255)));
+                let active = snap.raised_hands_count > 0;
+                let accent =
+                    active.then_some((rgba_u8(255, 107, 53, 255), rgba_u8(245, 158, 11, 255)));
                 draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, accent);
-                if snap.raised_hands_count > 0 {
-                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(245, 158, 11, 255));
+                if active {
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(255, 107, 53, 255));
                 }
+                draw_teacher_icon(
+                    &mut pixmap,
+                    id,
+                    &rc,
+                    if active { white } else { icon_fg },
+                    snap,
+                );
             }
             TeacherSidebarSlotId::LockAll => {
                 let accent = snap
                     .all_locked
-                    .then_some((rgba_u8(220, 38, 38, 255), rgba_u8(239, 68, 68, 255)));
+                    .then_some((rgba_u8(230, 57, 70, 255), rgba_u8(220, 38, 38, 255)));
                 draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, accent);
                 if snap.all_locked {
-                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(239, 68, 68, 255));
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(230, 57, 70, 255));
                 }
+                draw_teacher_icon(
+                    &mut pixmap,
+                    id,
+                    &rc,
+                    if snap.all_locked { white } else { icon_fg },
+                    snap,
+                );
             }
             TeacherSidebarSlotId::Demo => {
                 let accent = snap
                     .demo_active
-                    .then_some((rgba_u8(16, 185, 129, 255), rgba_u8(5, 150, 105, 255)));
+                    .then_some((rgba_u8(0, 184, 124, 255), rgba_u8(5, 150, 105, 255)));
                 draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, accent);
                 if snap.demo_active {
-                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(16, 185, 129, 255));
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(0, 184, 124, 255));
                 }
+                draw_teacher_icon(
+                    &mut pixmap,
+                    id,
+                    &rc,
+                    if snap.demo_active { white } else { icon_fg },
+                    snap,
+                );
             }
             TeacherSidebarSlotId::OpenBrowser => {
                 draw_tile(&mut pixmap, &rc, snap.dark_mode, hovered, None);
+                draw_teacher_icon(&mut pixmap, id, &rc, rgba_u8(0, 119, 230, 255), snap);
             }
             TeacherSidebarSlotId::ToggleCollapse => {
                 let col = if hovered {
-                    rgba_u8(37, 99, 235, 255)
+                    rgba_u8(0, 119, 230, 255)
                 } else {
-                    rgba_u8(100, 116, 139, 255)
+                    rgba_u8(100, 106, 120, 255)
                 };
                 let cx = (rc.left + rc.right) as f32 * 0.5;
                 let cy = (rc.top + rc.bottom) as f32 * 0.5;
@@ -565,27 +757,21 @@ unsafe fn paint_teacher_sidebar_hdc(
 
     if !snap.collapsed {
         let text_primary = if snap.dark_mode {
-            COLORREF(0x00FC_FAF8)
+            COLORREF(0x00F8_F5F4)
         } else {
-            COLORREF(0x002A_170F)
+            COLORREF(0x0026_1E1C)
         };
         let text_white = COLORREF(0x00FF_FFFF);
         for (id, rc) in compute_sidebar_slots(h, w, snap) {
-            let (value, is_light_text) = match id {
-                TeacherSidebarSlotId::OpenPanel => (snap.online_count.to_string(), true),
+            let (badge_opt, is_light_text) = match id {
+                TeacherSidebarSlotId::OpenPanel => (Some(snap.online_count.to_string()), true),
                 TeacherSidebarSlotId::HandsQueue => (
-                    snap.raised_hands_count.to_string(),
+                    (snap.raised_hands_count > 0).then(|| snap.raised_hands_count.to_string()),
                     snap.raised_hands_count > 0,
                 ),
-                TeacherSidebarSlotId::LockAll => (
-                    if snap.all_locked { "ON" } else { "OFF" }.to_string(),
-                    snap.all_locked,
-                ),
-                TeacherSidebarSlotId::Demo => (
-                    if snap.demo_active { "LIVE" } else { "—" }.to_string(),
-                    snap.demo_active,
-                ),
-                TeacherSidebarSlotId::OpenBrowser => ("↗".to_string(), false),
+                TeacherSidebarSlotId::LockAll => (None, snap.all_locked),
+                TeacherSidebarSlotId::Demo => (None, snap.demo_active),
+                TeacherSidebarSlotId::OpenBrowser => (None, false),
                 TeacherSidebarSlotId::ToggleCollapse => continue,
             };
             let color = if is_light_text {
@@ -595,19 +781,21 @@ unsafe fn paint_teacher_sidebar_hdc(
             };
             SetTextColor(mem_dc, color);
             let old_f = SelectObject(mem_dc, HGDIOBJ(f_val.0));
-            let mut v_rc = RECT {
-                left: rc.left,
-                top: rc.top + 4,
-                right: rc.right,
-                bottom: rc.bottom - 14,
-            };
-            let mut v_buf: Vec<u16> = value.encode_utf16().collect();
-            DrawTextW(
-                mem_dc,
-                &mut v_buf,
-                &mut v_rc,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE,
-            );
+            if let Some(badge) = badge_opt {
+                let mut v_rc = RECT {
+                    left: rc.right - 22,
+                    top: rc.top + 3,
+                    right: rc.right - 3,
+                    bottom: rc.top + 19,
+                };
+                let mut v_buf: Vec<u16> = badge.encode_utf16().collect();
+                DrawTextW(
+                    mem_dc,
+                    &mut v_buf,
+                    &mut v_rc,
+                    DT_CENTER | DT_VCENTER | DT_SINGLELINE,
+                );
+            }
             SelectObject(mem_dc, HGDIOBJ(f_lbl.0));
             if let Some(lbl) = slot_label(id) {
                 let mut l_rc = RECT {

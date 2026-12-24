@@ -484,8 +484,8 @@ fn draw_focus_ring(pixmap: &mut Pixmap, rc: &RECT, radius: f32) {
         Point::from_xy(x, y),
         Point::from_xy(x + w, y + h),
         vec![
-            GradientStop::new(0.0, rgba_u8(0, 210, 255, 255)),
-            GradientStop::new(1.0, rgba_u8(37, 99, 235, 255)),
+            GradientStop::new(0.0, rgba_u8(0, 194, 255, 255)),
+            GradientStop::new(1.0, rgba_u8(0, 119, 230, 255)),
         ],
         SpreadMode::Pad,
         Transform::identity(),
@@ -540,20 +540,18 @@ fn draw_tactile_tile(
     } else {
         let bg = if dark {
             if hovered {
-                rgba_u8(39, 48, 66, 255)
+                rgba_u8(50, 54, 64, 255)
             } else {
-                rgba_u8(28, 34, 46, 255)
+                rgba_u8(40, 43, 51, 255)
             }
-        } else if hovered {
-            rgba_u8(255, 255, 255, 255)
         } else {
-            rgba_u8(255, 255, 255, 245)
+            rgba_u8(255, 255, 255, 255)
         };
         fill_round_rect(pixmap, x, y, w, h, r, bg);
         let border = if dark {
-            rgba_u8(62, 74, 96, 180)
+            rgba_u8(56, 60, 71, 220)
         } else {
-            rgba_u8(203, 213, 225, 210)
+            rgba_u8(226, 229, 236, 255)
         };
         stroke_round_rect(
             pixmap,
@@ -807,11 +805,11 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
     let h = height.max(120);
     let mut pixmap = Pixmap::new(w, h)?;
 
-    // Tło porcelanowy mat (Light) lub głęboki grafit (Dark)
+    // Tło Washi (Light) lub Sumi / Switch Dark (Dark)
     let bg = if snap.dark_mode {
-        rgba_u8(18, 21, 28, 255)
+        rgba_u8(29, 31, 36, 255)
     } else {
-        rgba_u8(246, 248, 252, 255)
+        rgba_u8(245, 245, 247, 255)
     };
     pixmap.fill(bg);
 
@@ -819,9 +817,9 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
     if let Some(sep) = SkRect::from_xywh(0.0, 0.0, 1.0, h as f32) {
         let mut paint = Paint::default();
         paint.set_color(if snap.dark_mode {
-            rgba_u8(38, 44, 58, 255)
+            rgba_u8(56, 60, 71, 255)
         } else {
-            rgba_u8(226, 232, 240, 255)
+            rgba_u8(226, 229, 236, 255)
         });
         pixmap.fill_rect(sep, &paint, Transform::identity(), None);
     }
@@ -847,11 +845,11 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                 let total = snap.timer_total_secs.max(1) as f32;
                 let frac = (snap.timer_remaining_secs as f32 / total).clamp(0.0, 1.0);
                 let ring_col = if snap.timer_remaining_secs <= 10 {
-                    rgba_u8(239, 68, 68, 255)
+                    rgba_u8(230, 57, 70, 255)
                 } else if snap.timer_remaining_secs <= 60 {
                     rgba_u8(245, 158, 11, 255)
                 } else {
-                    rgba_u8(37, 99, 235, 255)
+                    rgba_u8(0, 119, 230, 255)
                 };
                 stroke_arc(
                     &mut pixmap,
@@ -871,7 +869,7 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                         Point::from_xy(rc.left as f32, rc.top as f32),
                         Point::from_xy(rc.right as f32, rc.bottom as f32),
                         vec![
-                            GradientStop::new(0.0, rgba_u8(16, 185, 129, 255)),
+                            GradientStop::new(0.0, rgba_u8(0, 184, 124, 255)),
                             GradientStop::new(1.0, rgba_u8(5, 150, 105, 255)),
                         ],
                         SpreadMode::Pad,
@@ -889,14 +887,14 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                     fill,
                 );
                 if snap.steps_expanded {
-                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(37, 99, 235, 255));
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(0, 119, 230, 255));
                 }
                 let icon_col = if all_done {
                     rgba_u8(255, 255, 255, 255)
                 } else if snap.dark_mode {
-                    rgba_u8(226, 232, 240, 255)
+                    rgba_u8(244, 245, 248, 255)
                 } else {
-                    rgba_u8(37, 99, 235, 255)
+                    rgba_u8(0, 119, 230, 255)
                 };
                 draw_vector_icon(&mut pixmap, id, &rc, icon_col, snap);
             }
@@ -906,7 +904,7 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                         Point::from_xy(rc.left as f32, rc.top as f32),
                         Point::from_xy(rc.right as f32, rc.bottom as f32),
                         vec![
-                            GradientStop::new(0.0, rgba_u8(255, 107, 74, 255)),
+                            GradientStop::new(0.0, rgba_u8(255, 107, 53, 255)),
                             GradientStop::new(1.0, rgba_u8(245, 158, 11, 255)),
                         ],
                         SpreadMode::Pad,
@@ -917,24 +915,24 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
                 };
                 draw_tactile_tile(&mut pixmap, &rc, snap.dark_mode, hovered, pressed, fill);
                 if snap.hand_raised {
-                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(255, 107, 74, 255));
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(255, 107, 53, 255));
                 }
                 let icon_col = if snap.hand_raised {
                     rgba_u8(255, 255, 255, 255)
                 } else if snap.dark_mode {
-                    rgba_u8(226, 232, 240, 255)
+                    rgba_u8(244, 245, 248, 255)
                 } else {
-                    rgba_u8(51, 65, 85, 255)
+                    rgba_u8(28, 30, 38, 255)
                 };
                 draw_vector_icon(&mut pixmap, id, &rc, icon_col, snap);
             }
             SidebarSlotId::ToggleCollapse => {
                 let col = if hovered {
-                    rgba_u8(37, 99, 235, 255)
+                    rgba_u8(0, 119, 230, 255)
                 } else if snap.dark_mode {
                     rgba_u8(148, 163, 184, 255)
                 } else {
-                    rgba_u8(100, 116, 139, 255)
+                    rgba_u8(100, 106, 120, 255)
                 };
                 draw_vector_icon(&mut pixmap, id, &rc, col, snap);
             }
@@ -944,14 +942,14 @@ pub fn render_sidebar_pixmap(width: u32, height: u32, snap: &SidebarSnapshot) ->
             | SidebarSlotId::Moderator => {
                 draw_tactile_tile(&mut pixmap, &rc, snap.dark_mode, hovered, pressed, None);
                 if id == SidebarSlotId::Chat && snap.chat_unread > 0 {
-                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(239, 68, 68, 255));
+                    draw_active_indicator(&mut pixmap, &rc, rgba_u8(230, 57, 70, 255));
                 }
                 let icon_col = match id {
-                    SidebarSlotId::Submit => rgba_u8(16, 185, 129, 255),
-                    SidebarSlotId::Guide => rgba_u8(37, 99, 235, 255),
-                    SidebarSlotId::Moderator => rgba_u8(124, 58, 237, 255),
-                    _ if snap.dark_mode => rgba_u8(226, 232, 240, 255),
-                    _ => rgba_u8(51, 65, 85, 255),
+                    SidebarSlotId::Submit => rgba_u8(0, 184, 124, 255),
+                    SidebarSlotId::Guide => rgba_u8(0, 119, 230, 255),
+                    SidebarSlotId::Moderator => rgba_u8(108, 92, 231, 255),
+                    _ if snap.dark_mode => rgba_u8(244, 245, 248, 255),
+                    _ => rgba_u8(28, 30, 38, 255),
                 };
                 draw_vector_icon(&mut pixmap, id, &rc, icon_col, snap);
             }
